@@ -22,8 +22,10 @@ if (!process.env.DATABASE_URL || !supabaseUrl || !serviceKey) {
 }
 if (!/^[a-z_][a-z0-9_]*$/.test(schema) || !/^[a-z0-9_-]+$/.test(bucket)) throw new Error('TRAMA_SCHEMA o TRAMA_BUCKET inválido.');
 
-const sql = postgres(process.env.DATABASE_URL, {
-  prepare: false, ssl: 'require', max: hosted ? 2 : 3, idle_timeout: hosted ? 5 : 20, max_lifetime: 60 * 10, connect_timeout: 15, onnotice: () => {},
+// En Vercel cada request puede ser otra instancia: el pooler en transaction mode (6543) admite muchas más conexiones que el de session (5432).
+const databaseUrl = hosted ? process.env.DATABASE_URL.replace('pooler.supabase.com:5432', 'pooler.supabase.com:6543') : process.env.DATABASE_URL;
+const sql = postgres(databaseUrl, {
+  prepare: false, ssl: 'require', max: hosted ? 1 : 3, idle_timeout: hosted ? 5 : 20, max_lifetime: 60 * 10, connect_timeout: 15, onnotice: () => {},
   connection: { statement_timeout: 20000, idle_in_transaction_session_timeout: 20000 }
 });
 const t = Object.fromEntries(['users', 'sessions', 'pieces', 'media', 'activity', 'ad_campaigns', 'library']
