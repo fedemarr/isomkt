@@ -110,7 +110,7 @@ async function storedUpload(user, value) {
   const match = new RegExp(`^uploads/([a-z0-9_-]+)/${uuid}\\.(jpg|png|webp|mp4)$`).exec(path);
   if (!match || match[1] !== user.id) fail(400, 'Adjuntá el archivo de nuevo.');
   const { mime, size } = await inspectUpload(path);
-  if (!mime) fail(415, 'Usá JPG, PNG o WebP para fotos y MP4 para reels.');
+  if (!mime) fail(415, 'Usá JPG, PNG o WebP para fotos, y MP4 o MOV para videos.');
   if (size > maxFile) fail(413, `El archivo supera el límite de ${maxMb} MB.`);
   return { path, mime };
 }
@@ -321,7 +321,7 @@ async function prepareUpload(req, user) {
   const purpose = input.purpose === 'library' ? 'library' : 'piece';
   requireRole(user, ...(purpose === 'library' ? ['executive'] : ['designer', 'executive']));
   const allowed = purpose === 'library' ? formats.foto : [...formats.foto, ...formats.reel];
-  if (!allowed.includes(input.type)) fail(415, purpose === 'library' ? 'Adjuntá una foto JPG, PNG o WebP.' : 'Usá JPG, PNG o WebP para fotos y MP4 para reels.');
+  if (!allowed.includes(input.type)) fail(415, purpose === 'library' ? 'Adjuntá una foto JPG, PNG o WebP.' : 'Usá JPG, PNG o WebP para fotos, y MP4 o MOV para videos.');
   if (!Number.isFinite(input.size) || input.size <= 0 || input.size > maxFile) fail(413, `El archivo supera el límite de ${maxMb} MB.`);
   const path = `uploads/${user.id}/${randomUUID()}.${extensions[input.type]}`;
   return { path, url: await uploadTicket(path) };
@@ -346,7 +346,7 @@ async function upload(req, id, user) {
   if (!Object.hasOwn(formats, format)) fail(400, 'Elegí Foto, Reel o Historia.');
   const due = dueDate(form.get('due'));
   const file = form.get('upload') ? await storedUpload(user, form.get('upload')) : null;
-  if (file && !formats[format].includes(file.mime)) fail(415, 'Usá JPG, PNG o WebP para fotos y MP4 para reels.');
+  if (file && !formats[format].includes(file.mime)) fail(415, 'Usá JPG, PNG o WebP para fotos, y MP4 o MOV para videos.');
 
   return sql.begin(async tx => {
     if (!id) {
@@ -497,7 +497,6 @@ const types = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/agenda.js': ['agenda.js', 'text/javascript; charset=utf-8'],
-  '/studio.js': ['studio.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/fonts/manrope-400.woff2': ['fonts/manrope-400.woff2', 'font/woff2'],
   '/fonts/manrope-500.woff2': ['fonts/manrope-500.woff2', 'font/woff2'],

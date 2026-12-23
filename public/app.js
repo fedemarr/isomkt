@@ -1,5 +1,4 @@
 import { createAgenda } from './agenda.js';
-import { createStudio } from './studio.js';
 
 /* ==========================================================================
    Íconos (trazo 1.7, 24 px)
@@ -83,18 +82,17 @@ const filters = { all: 'Todas', requested: 'Pedidos', review: 'En revisión', ch
 const pages = {
   aprobaciones: { label: 'Aprobaciones', short: 'Aprobar', icon: 'inbox' },
   contenido: { label: 'Contenido', short: 'Contenido', icon: 'grid' },
-  estudio: { label: 'Estudio', short: 'Estudio', icon: 'wand' },
   biblioteca: { label: 'Fotos de campaña', short: 'Fotos', icon: 'image' },
   calendario: { label: 'Agenda', short: 'Agenda', icon: 'calendar' },
   campanas: { label: 'Meta Ads', short: 'Meta Ads', icon: 'megaphone' }
 };
 const access = {
-  designer: ['contenido', 'estudio', 'biblioteca'],
-  executive: ['aprobaciones', 'contenido', 'estudio', 'biblioteca', 'calendario', 'campanas'],
+  designer: ['contenido', 'biblioteca'],
+  executive: ['aprobaciones', 'contenido', 'biblioteca', 'calendario', 'campanas'],
   client: ['aprobaciones', 'contenido', 'calendario']
 };
 const roles = {
-  designer: { initials: 'DI', blurb: 'Subís fotos, Reels e historias, editás fotos en el Estudio y resolvés primero lo más urgente.' },
+  designer: { initials: 'DI', blurb: 'Subís fotos, videos, Reels e historias y resolvés primero lo más urgente.' },
   executive: { initials: 'CM', blurb: 'Coordinás el contenido, programás las piezas aprobadas y preparás la pauta.' },
   client: { initials: 'CL', blurb: 'Revisás cada pieza: ✓ para aprobar o ✗ con un comentario. En la Agenda ves todo por fecha.' }
 };
@@ -131,25 +129,6 @@ const modalContent = $('#dialog-content');
 const view = $('#view');
 const agenda = createAgenda({ icon, safe, thumb, tag: item => tag(item), dueChip: item => dueChip(item), canCancel: true });
 const clientAgenda = createAgenda({ icon, safe, thumb, tag: item => tag(item), dueChip: item => dueChip(item), canCancel: false });
-const studio = createStudio({
-  icon, safe, notify,
-  getPieces: () => pieces.filter(item => item.version && !isVideo(item)),
-  getLibrary: () => libraryLoaded ? library : null,
-  loadLibrary: () => refreshLibrary(),
-  canVersion: piece => ['review', 'changes'].includes(piece.status) && !isVideo(piece),
-  handoff: (file, piece, name) => {
-    opening++;
-    editor(piece || null);
-    const form = $('#upload-form');
-    if (!piece) form.elements.title.value = (name || '').slice(0, 100);
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    form.elements.file.files = transfer.files;
-    form.elements.file.dispatchEvent(new Event('change', { bubbles: true }));
-    form.elements[piece ? 'caption' : 'title'].focus();
-  }
-});
-let pendingStudio = null;
 let pieces = [];
 let campaigns = [];
 let library = [];
@@ -193,11 +172,12 @@ const MAX_FILE = 50 * 1024 * 1024;
 
 // Sube el archivo directo a Supabase Storage con una URL firmada que entrega el servidor.
 async function sendFile(file, purpose, progress) {
-  const ticket = await api('/uploads', 'POST', { purpose, type: file.type, size: file.size });
+  const type = file.type === 'video/quicktime' || (!file.type && /\.(mov|mp4)$/i.test(file.name)) ? 'video/mp4' : file.type;
+  const ticket = await api('/uploads', 'POST', { purpose, type, size: file.size });
   await new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('PUT', ticket.url);
-    request.setRequestHeader('Content-Type', file.type);
+    request.setRequestHeader('Content-Type', type);
     request.setRequestHeader('x-upsert', 'false');
     request.upload.onprogress = event => { if (event.lengthComputable) progress?.(Math.round(event.loaded / event.total * 100)); };
     request.onload = () => request.status < 300 ? resolve() : reject(new Error('No pudimos subir el archivo. Volvé a intentar.'));
@@ -350,7 +330,7 @@ function renderNav() {
   const current = key => key === page ? ' aria-current="page"' : '';
   $('#nav').innerHTML = '<span class="nav-label">Operación</span>' + allowed.map(key =>
     '<a class="nav-link" href="#' + key + '"' + current(key) + '>' + icon(pages[key].icon) + '<span>' + pages[key].label + '</span>' + badge(key) + '</a>').join('');
-  $('#tabbar').innerHTML = allowed.filter(key => !(key === 'estudio' && user.role === 'executive')).map(key =>
+  $('#tabbar').innerHTML = allowed.map(key =>
     '<a class="tab-link" href="#' + key + '"' + current(key) + '><span class="tab-ico">' + icon(pages[key].icon) + '</span>' + (key === 'aprobaciones' && user.role !== 'client' ? 'Revisión' : pages[key].short) + badge(key) + '</a>').join('');
   document.title = pages[page].label + ' · Trama';
 }
@@ -368,7 +348,6 @@ function render() {
   if (page === 'contenido') renderContent();
   if (page === 'biblioteca') renderLibrary();
   if (page === 'calendario') renderAgenda();
-  if (page === 'estudio') renderStudio();
   if (page === 'campanas') renderCampaigns();
   if (searchFocused) {
     const input = $('#search');
@@ -410,8 +389,8 @@ function renderContent() {
     : role === 'client' ? 'Todo el contenido de tu campaña y el estado de cada pieza.'
     : 'Todo el contenido del espacio. Abrí una pieza aprobada para programarla.';
   const action = role === 'client' ? ''
-    : role === 'executive' ? '<button class="button" data-new-piece>' + icon('upload') + 'Subir pieza</button><button class="button primary" data-new-request>' + icon('plus') + 'Nuevo pedido</button>'
-    : '<button class="button primary" data-new-piece>' + icon('plus') + 'Nueva pieza</button>';
+    : role === 'executive' ? '<button class="button" data-new-piece="foto">' + icon('image') + 'Subir foto</button><button class="button" data-new-piece="reel">' + icon('play') + 'Subir video</button><button class="button primary" data-new-request>' + icon('plus') + 'Nuevo pedido</button>'
+    : '<button class="button" data-new-piece="foto">' + icon('image') + 'Subir foto</button><button class="button primary" data-new-piece="reel">' + icon('play') + 'Subir video</button>';
   let callout = '';
   const urgent = pieces.filter(item => ['requested', 'review', 'changes', 'approved'].includes(item.status) && dueInfo(item) && dueInfo(item).days <= 1);
   if (loaded && role !== 'client' && urgent.length) {
@@ -492,31 +471,11 @@ function renderLibrary() {
     const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[asset.mime] || '';
     return '<article class="photo"><div class="photo-media"><img src="' + url + '" alt="' + safe(asset.title) + '" loading="lazy" decoding="async"></div>' +
       '<div class="photo-body"><div><h3>' + safe(asset.title) + '</h3><small>Subida ' + ago(asset.created) + '</small></div>' +
-      '<div class="photo-actions"><button class="button primary sm" data-studio-asset="' + asset.id + '">' + icon('wand') + 'Editar en Estudio</button>' +
-      '<button class="button sm" data-flyer="' + asset.id + '" aria-label="Flyer rápido de ' + safe(asset.title) + '">Flyer</button>' +
+      '<div class="photo-actions"><button class="button primary sm" data-flyer="' + asset.id + '" aria-label="Flyer rápido de ' + safe(asset.title) + '">Flyer</button>' +
       '<a class="button sm" href="' + url + '?download=1" download="' + safe(asset.title) + extension + '" aria-label="Descargar ' + safe(asset.title) + '">' + icon('download') + '<span class="sr-only">Descargar</span></a></div></div></article>';
   }).join('') + '</div>';
   view.innerHTML = head + content;
 }
-
-/* ---------- Estudio ---------- */
-function renderStudio() {
-  if (!studio.isMounted()) studio.mount(view);
-  else studio.refreshSources();
-  if (pendingStudio) {
-    const { piece, asset } = pendingStudio;
-    pendingStudio = null;
-    (piece ? studio.open(piece) : studio.openAsset(asset)).catch(error => notify(error.message, 'error'));
-  }
-}
-
-function goStudio(target) {
-  pendingStudio = target;
-  if (page === 'estudio') renderStudio();
-  else location.hash = '#estudio';
-}
-
-window.addEventListener('beforeunload', event => { if (studio.dirty()) event.preventDefault(); });
 
 /* ---------- Agenda ---------- */
 function renderAgenda() {
@@ -695,18 +654,19 @@ function show(content, size = '', focus) {
 }
 
 /* ---------- Nueva pieza / nueva versión ---------- */
-function editor(item = null) {
+function editor(item = null, preset = 'foto') {
   selected = item;
-  const format = item?.format || 'foto';
+  const format = item?.format || preset;
+  const wantsVideo = !item && preset !== 'foto';
   show(modalHead(item ? (item.version ? 'Diseño · Versión ' + (item.version + 1) : 'Pedido · ' + formatLabels[item.format]) : 'Diseño', item ? (item.version ? 'Subir nueva versión' : 'Subir material del pedido') : 'Nueva pieza') +
     '<form id="upload-form" class="modal-body stack" novalidate>' +
     (item?.brief && !item.version ? '<div class="note flush"><span class="note-label">' + icon('info') + 'Indicaciones del CM</span>' + safe(item.brief) + '</div>' : '') +
     (item?.comment ? '<div class="note flush"><span class="note-label">' + icon('message') + 'Pedido del Cliente</span>' + safe(item.comment) + '</div>' : '') +
     '<div class="field"><span class="field-label">' + (item?.version ? 'Archivo nuevo (opcional)' : 'Archivo') + '</span>' +
-    '<label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.mp4"' + (item?.version ? '' : ' required') + ' aria-describedby="file-help">' +
+    '<label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,video/mp4,video/quicktime"' + (item?.version ? '' : ' required') + ' aria-describedby="file-help">' +
     '<span class="dropzone-icon">' + icon('upload') + '</span><span class="drop-preview"></span>' +
-    '<span class="drop-text"><strong>' + (item?.version ? 'Arrastrá el archivo nuevo o elegilo' : 'Arrastrá la foto, el Reel o la historia, o elegilo') + '</strong><br>' +
-    '<span class="help" id="file-help">' + (item?.version ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels e historias en MP4 · hasta 50 MB</span></span></label></div>' +
+    '<span class="drop-text"><strong>' + (item?.version ? 'Arrastrá el archivo nuevo o elegilo' : (wantsVideo ? 'Arrastrá el video o elegilo' : 'Arrastrá la foto o el video, o elegilo')) + '</strong><br>' +
+    '<span class="help" id="file-help">' + (item?.version ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · videos MP4 o MOV · hasta 50 MB</span></span></label></div>' +
     '<label class="field"><span>Título</span><input name="title" maxlength="100" required placeholder="Ej. Agenda de la semana" value="' + safe(item?.title) + '"></label>' +
     '<div class="field"><span class="field-label" id="format-label">Formato</span><div class="choice" role="radiogroup" aria-labelledby="format-label">' +
     '<label><input type="radio" name="format" value="foto"' + (format === 'foto' ? ' checked' : '') + '><span>' + icon('image') + 'Foto</span></label>' +
@@ -1015,7 +975,7 @@ function reviewActions(item) {
         '<button class="decide yes" type="button" data-action="approve" aria-label="Aprobar la pieza"><span class="decide-mark">' + icon('check') + '</span>Aprobar</button>';
   }
   if (['review', 'changes'].includes(item.status)) {
-    return (isVideo(item) ? '' : '<button class="button" data-studio>' + icon('wand') + 'Editar en Estudio</button>') +
+    return 
       '<button class="button' + (item.status === 'changes' ? ' primary' : '') + '" data-edit>' + icon('upload') + 'Subir versión</button>';
   }
   if (role === 'designer') return '';
@@ -1167,7 +1127,7 @@ view.addEventListener('submit', event => {
 view.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.hasAttribute('data-new-piece')) { opening++; editor(); return; }
+  if (button.hasAttribute('data-new-piece')) { opening++; editor(null, button.dataset.newPiece || 'foto'); return; }
   if (button.hasAttribute('data-new-request')) { opening++; requestEditor(); return; }
   if (button.hasAttribute('data-quick-cancel')) { quickOpen = null; quickDraft = ''; render(); return; }
   if (button.dataset.quickNo) {
@@ -1189,7 +1149,6 @@ view.addEventListener('click', async event => {
   if (button.hasAttribute('data-retry')) { await refresh(); return; }
   if (button.hasAttribute('data-clear-search')) { query = ''; render(); $('#search')?.focus(); return; }
   if (button.dataset.flyer) { flyerEditor(library.find(asset => asset.id === button.dataset.flyer)); return; }
-  if (button.dataset.studioAsset) { goStudio({ asset: library.find(asset => asset.id === button.dataset.studioAsset) }); return; }
   if (button.dataset.layout) {
     layout = button.dataset.layout;
     localStorage.setItem('trama:layout', layout);
@@ -1254,12 +1213,6 @@ modal.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-edit')) { editor(selected); return; }
-  if (button.hasAttribute('data-studio')) {
-    const piece = pieces.find(candidate => candidate.id === selected.id) || selected;
-    modal.close();
-    goStudio({ piece });
-    return;
-  }
   if (button.dataset.adFrom) { const id = button.dataset.adFrom; modal.close(); location.hash = '#campanas'; campaignView(null, id); return; }
   if (button.dataset.open) { openPiece(button.dataset.open).catch(error => notify(error.message, 'error')); return; }
   if (button.dataset.step) { stepReview(Number(button.dataset.step)); return; }
@@ -1360,11 +1313,11 @@ modal.addEventListener('change', event => {
   zone.classList.remove('has-file');
   notice.hidden = true;
   if (!file) return;
-  const isVideo = file.type === 'video/mp4';
+  const isVideo = ['video/mp4', 'video/quicktime'].includes(file.type) || /\.(mp4|mov)$/i.test(file.name);
   const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
   const allowVideo = input.accept.includes('.mp4');
   if (file.size > MAX_FILE || !(isImage || (isVideo && allowVideo))) {
-    notice.textContent = file.size > MAX_FILE ? 'El archivo supera el límite de 50 MB.' : 'Usá JPG, PNG o WebP' + (allowVideo ? ' para fotos y MP4 para Reels.' : '.');
+    notice.textContent = file.size > MAX_FILE ? 'El archivo supera el límite de 50 MB.' : 'Usá JPG, PNG o WebP' + (allowVideo ? ' para fotos, y MP4 o MOV para videos.' : '.');
     notice.hidden = false;
     input.value = '';
     return;
