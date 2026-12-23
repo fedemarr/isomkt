@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f6f3ee">
+  <title>Trama · Estudio de contenido</title>
+  <link rel="preload" href="/fonts/manrope-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/manrope-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#view">Saltar al contenido</a>
+
+  <main id="login" class="login" aria-labelledby="login-title" hidden>
+    <section class="login-art" aria-hidden="true">
+      <div class="login-art-brand"><span class="brand-mark" data-icon="brand"></span><span class="brand-word">trama<span>.</span></span></div>
+      <div class="login-mosaic">
+        <figure class="tile tile-a"><img src="/images/barrio.jpg" alt=""></figure>
+        <figure class="tile tile-b"><img src="/images/huerta.jpg" alt=""></figure>
+        <figure class="tile tile-c"><img src="/images/agenda.jpg" alt=""></figure>
+      </div>
+      <div class="login-art-copy">
+        <p class="login-quote">Del primer boceto a Instagram, con cada decisión a la vista.</p>
+        <ul class="login-flow">
+          <li><span>1</span>Diseño sube la pieza</li>
+          <li><span>2</span>El Cliente la aprueba</li>
+          <li><span>3</span>El CM la programa</li>
+        </ul>
+      </div>
+    </section>
+    <section class="login-panel">
+      <div class="login-card">
+        <div class="login-brand-mobile"><span class="brand-mark" data-icon="brand"></span><span class="brand-word">trama<span>.</span></span></div>
+        <p class="eyebrow">Campaña de prueba · Piloto local</p>
+        <h1 id="login-title">Elegí con qué perfil entrar</h1>
+        <p class="login-lead">Cada perfil abre una sesión distinta y ve solo lo que le corresponde.</p>
+        <div class="login-options">
+          <button class="login-role" data-login="cliente">
+            <span class="avatar avatar-lg" data-tone="client">CL</span>
+            <span class="login-role-copy"><strong>Cliente</strong><small>Revisa las piezas y decide: aprobar o pedir cambios.</small></span>
+            <i data-icon="arrow-right"></i>
+          </button>
+          <button class="login-role" data-login="diseno">
+            <span class="avatar avatar-lg" data-tone="designer">DI</span>
+            <span class="login-role-copy"><strong>Diseño</strong><small>Sube fotos y Reels, arma flyers y responde a los cambios.</small></span>
+            <i data-icon="arrow-right"></i>
+          </button>
+          <button class="login-role" data-login="ejecutivo">
+            <span class="avatar avatar-lg" data-tone="executive">CM</span>
+            <span class="login-role-copy"><strong>Ejecutivo / CM</strong><small>Coordina el contenido, programa la agenda y prepara la pauta.</small></span>
+            <i data-icon="arrow-right"></i>
+          </button>
+        </div>
+        <details class="login-manual">
+          <summary><i data-icon="key"></i>Ingresar con usuario y contraseña</summary>
+          <form id="login-form" class="stack">
+            <label class="field"><span>Usuario</span><input name="username" autocomplete="username" required placeholder="diseno, ejecutivo o cliente"></label>
+            <label class="field"><span>Contraseña</span><input name="password" autocomplete="current-password" type="password" required></label>
+            <button class="button primary">Ingresar</button>
+          </form>
+        </details>
+        <p id="login-notice" class="notice" role="alert" hidden></p>
+        <p class="login-foot"><span class="dot-live"></span>Datos de prueba · La publicación y la pauta son simuladas</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="shell" id="shell" hidden>
+    <aside class="sidebar" aria-label="Navegación">
+      <a class="brand" href="#"><span class="brand-mark" data-icon="brand"></span><span class="brand-word">trama<span>.</span></span></a>
+      <div class="workspace">
+        <span class="workspace-thumb"><img src="/images/barrio.jpg" alt=""></span>
+        <span><strong>Campaña de prueba</strong><small>Instagram · Meta Ads</small></span>
+      </div>
+      <nav id="nav" class="nav" aria-label="Principal"></nav>
+      <div class="sidebar-foot">
+        <p class="sim-status"><span class="dot-live"></span>Instagram en simulación local</p>
+        <div class="profile-card">
+          <span class="avatar" id="profile-avatar"></span>
+          <span class="profile-copy"><small>Perfil activo</small><strong id="profile-name"></strong></span>
+        </div>
+        <p class="profile-blurb" id="profile-blurb"></p>
+        <button class="button ghost block" data-logout><i data-icon="switch"></i>Cambiar de usuario</button>
+      </div>
+    </aside>
+
+    <header class="mobile-bar">
+      <a class="brand brand-sm" href="#"><span class="brand-mark" data-icon="brand"></span><span class="brand-word">trama<span>.</span></span></a>
+      <details class="account" id="account">
+        <summary aria-label="Perfil y cambio de usuario"><span class="avatar" id="mobile-avatar"></span><span id="mobile-name" class="account-name"></span><i data-icon="chevron-down"></i></summary>
+        <div class="account-menu">
+          <p class="account-role"><strong id="menu-name"></strong><small id="menu-blurb"></small></p>
+          <button class="button block" data-logout><i data-icon="switch"></i>Cambiar de usuario</button>
+        </div>
+      </details>
+    </header>
+
+    <main id="view" class="view" tabindex="-1" aria-busy="true"></main>
+
+    <nav id="tabbar" class="tabbar" aria-label="Secciones"></nav>
+  </div>
+
+  <dialog id="modal" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
+</body>
+</html>
