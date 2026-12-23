@@ -1,15 +1,24 @@
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomBytes, randomUUID, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
+// En Vercel (hosted) el disco es efímero: la base vive en /tmp y las sesiones son cookies firmadas,
+// así funcionan aunque cada pedido llegue a una instancia distinta. Localmente nada cambia.
+const hosted = Boolean(process.env.VERCEL);
 const port = Number(process.env.PORT || 4317);
-const origin = `http://127.0.0.1:${port}`;
-const dataDir = new URL('./data/', import.meta.url);
-await mkdir(dataDir, { recursive: true });
-const db = new DatabaseSync(process.env.TRAMA_DB || fileURLToPath(new URL('trama.sqlite', dataDir)));
+const localOrigin = `http://127.0.0.1:${port}`;
+const sessionSecret = process.env.TRAMA_SECRET || randomBytes(32).toString('hex');
+let dbPath = process.env.TRAMA_DB;
+if (!dbPath && hosted) dbPath = '/tmp/trama.sqlite';
+if (!dbPath) {
+  const dataDir = new URL('./data/', import.meta.url);
+  await mkdir(dataDir, { recursive: true });
+  dbPath = fileURLToPath(new URL('trama.sqlite', dataDir));
+}
+const db = new DatabaseSync(dbPath);
 db.exec(`
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS pieces (
@@ -76,6 +85,12 @@ function transaction(work) {
   }
 }
 
+// IDs fijos para los datos de prueba: si hay varias instancias (Vercel), todas coinciden.
+function demoId(name) {
+  const hex = createHash('sha256').update('trama-demo:' + name).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 function seed() {
   if (db.prepare('SELECT count(*) AS total FROM pieces').get().total) return;
   const samples = [
@@ -85,7 +100,7 @@ function seed() {
   ];
   transaction(() => {
     for (const [image, title, caption, status, date] of samples.toReversed()) {
-      const id = randomUUID();
+      const id = demoId(image);
       insert.run(id, title, caption, 'foto', status, now(), date, 'diseno');
       attach.run(id, 1, 'image/jpeg', null, image);
       event.run(id, 1, 'submitted', '', now(), 'Diseño');
@@ -103,8 +118,8 @@ function seedAccounts() {
       addUser.run(id, name, role, salt, scryptSync('Trama-demo-2026', salt, 64));
     }
     const addAsset = db.prepare('INSERT INTO library VALUES (?,?,?,?,?,?)');
-    addAsset.run(randomUUID(), 'Fotos de la huerta', 'image/jpeg', null, 'huerta', now());
-    addAsset.run(randomUUID(), 'Recorrida del barrio', 'image/jpeg', null, 'barrio', now());
+    addAsset.run(demoId('lib-huerta'), 'Fotos de la huerta', 'image/jpeg', null, 'huerta', now());
+    addAsset.run(demoId('lib-barrio'), 'Recorrida del barrio', 'image/jpeg', null, 'barrio', now());
   });
 }
 seedAccounts();
@@ -115,10 +130,27 @@ function fail(status, message) {
 }
 
 function tokenFrom(req) {
-  return /(?:^|;\s*)trama_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+  return /(?:^|;\s*)trama_session=([A-Za-z0-9._-]{20,200})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+}
+
+const sign = payload => createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+
+function signedToken(user) {
+  const payload = user.id + '.' + (Date.now() + sessionDuration);
+  return payload + '.' + sign(payload);
+}
+
+function signedUser(token) {
+  const [id, expires, signature] = token.split('.');
+  if (!id || !expires || !signature) return null;
+  const expected = Buffer.from(sign(id + '.' + expires));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given) || Number(expires) <= Date.now()) return null;
+  return db.prepare('SELECT id,name,role FROM users WHERE id=?').get(id) || null;
 }
 
 function revoke(req) {
+  if (hosted) return;
   const token = tokenFrom(req);
   if (token) db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sessionDigest(token));
 }
@@ -126,6 +158,7 @@ function revoke(req) {
 function currentUser(req) {
   const token = tokenFrom(req);
   if (!token) return null;
+  if (hosted) return signedUser(token);
   return db.prepare(`SELECT u.id,u.name,u.role FROM users u JOIN sessions s ON s.user_id=u.id
     WHERE s.token_hash=? AND s.expires>?`).get(sessionDigest(token), Date.now()) || null;
 }
@@ -155,13 +188,17 @@ async function signIn(req, res) {
   const hash = await hashPassword(password, user?.salt || 'trama-local-auth', 64);
   if (!user || !timingSafeEqual(hash, user.password_hash)) fail(401, 'Usuario o contraseña incorrectos.');
   loginAttempts.delete(key);
-  const token = randomBytes(32).toString('hex');
-  transaction(() => {
-    revoke(req);
-    db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
-    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(sessionDigest(token), user.id, Date.now() + sessionDuration);
-  });
-  res.setHeader('Set-Cookie', `trama_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800`);
+  let token;
+  if (hosted) token = signedToken(user);
+  else {
+    token = randomBytes(32).toString('hex');
+    transaction(() => {
+      revoke(req);
+      db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
+      db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(sessionDigest(token), user.id, Date.now() + sessionDuration);
+    });
+  }
+  res.setHeader('Set-Cookie', `trama_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${hosted ? '; Secure' : ''}`);
   json(res, { id: user.id, name: user.name, role: user.role });
 }
 
@@ -172,7 +209,7 @@ async function parseBody(req, limit) {
     size += chunk.length;
     if (size > limit) {
       req.resume();
-      fail(413, 'El archivo supera el límite de 24 MB.');
+      fail(413, `El archivo supera el límite de ${maxMb} MB.`);
     }
     chunks.push(chunk);
   }
@@ -201,11 +238,13 @@ async function multipart(req) {
   try { return await new Response(body, { headers: { 'content-type': type } }).formData(); }
   catch { fail(400, 'El formulario está incompleto.'); }
 }
-const maxFile = 24 * 1024 * 1024;
+// Vercel limita el cuerpo de cada pedido a 4,5 MB.
+const maxMb = hosted ? 4 : 24;
+const maxFile = maxMb * 1024 * 1024;
 
 async function readUpload(file) {
   if (!(file instanceof File) || !file.size) return null;
-  if (file.size > maxFile) fail(413, 'El archivo supera el límite de 24 MB.');
+  if (file.size > maxFile) fail(413, `El archivo supera el límite de ${maxMb} MB.`);
   return Buffer.from(await file.arrayBuffer());
 }
 
@@ -372,13 +411,14 @@ async function deliverMedia(req, res, media) {
   res.end(bytes);
 }
 
-const server = createServer(async (req, res) => {
+export default async function handler(req, res) {
+  const origin = hosted ? `https://${req.headers['x-forwarded-host'] || req.headers.host}` : localOrigin;
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   try {
-    if (req.headers.host !== new URL(origin).host) fail(403, 'Usá la URL local de Trama.');
+    if (!hosted && req.headers.host !== new URL(origin).host) fail(403, 'Usá la URL local de Trama.');
     if (req.headers['sec-fetch-site'] === 'cross-site') fail(403, 'Solicitud de otro sitio.');
     if (req.method === 'POST' && req.headers.origin !== origin) fail(403, 'Solicitud de otro origen.');
     const { pathname } = new URL(req.url, origin);
@@ -398,7 +438,7 @@ const server = createServer(async (req, res) => {
     if (pathname === '/api/session' && req.method === 'GET') { json(res, user); return; }
     if (pathname === '/api/logout' && req.method === 'POST') {
       revoke(req);
-      res.setHeader('Set-Cookie', 'trama_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+      res.setHeader('Set-Cookie', `trama_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${hosted ? '; Secure' : ''}`);
       json(res, {});
       return;
     }
@@ -482,5 +522,6 @@ const server = createServer(async (req, res) => {
     if (!res.headersSent) json(res, { message: error.status ? error.message : 'Ocurrió un error. Volvé a intentar.' }, error.status || 500);
     else res.end();
   }
-});
-server.listen(port, '127.0.0.1', () => console.log(`Trama disponible en ${origin}`));
+}
+
+if (!hosted) createServer(handler).listen(port, '127.0.0.1', () => console.log(`Trama disponible en ${localOrigin}`));
