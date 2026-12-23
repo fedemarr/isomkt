@@ -483,7 +483,9 @@ export default async function handler(req, res) {
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   try {
     if (!hosted && req.headers.host !== new URL(origin).host) fail(403, 'Usá la URL local de Trama.');
-    if (req.headers['sec-fetch-site'] === 'cross-site') fail(403, 'Solicitud de otro sitio.');
+    // Abrir la app desde un link externo es una navegación cross-site legítima; todo lo demás (API, media) no.
+    const navigation = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && !req.url.startsWith('/api/');
+    if (req.headers['sec-fetch-site'] === 'cross-site' && !navigation) fail(403, 'Solicitud de otro sitio.');
     if (req.method === 'POST' && req.headers.origin !== origin) fail(403, 'Solicitud de otro origen.');
     const { pathname, searchParams } = new URL(req.url, origin);
     if (req.method === 'GET' && Object.hasOwn(types, pathname)) {
