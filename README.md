@@ -39,7 +39,8 @@ Los accesos de demostración son públicos dentro del prototipo. Para incorporar
 - **Agenda**: el día de hoy, el día elegido y los días con piezas se distinguen entre sí. A la derecha está el detalle del día y la lista de piezas aprobadas sin fecha. Cancelar una programación pide confirmación.
 - **Estudio** (Diseño y Ejecutivo): editor de fotos en el navegador: formatos 4:5, cuadrado y 9:16, filtros, ajustes, textos, formas, logo, plantillas, capas y deshacer. Los videos, Reels e historias se editan afuera y se suben ya terminados.
 - **Fechas y urgencia**: cada pieza puede tener una fecha de publicación prevista. Contenido y Aprobaciones se ordenan por fecha y marcan lo atrasado, lo de hoy, mañana o los próximos días.
-- **Cliente**: decide con ✓ (aprobar) o ✗ (no va, con comentario obligatorio) y tiene una Agenda de solo lectura con lo programado y lo que está en camino.
+- **Pedidos de contenido**: el CM crea un pedido (qué hacer, formato, fecha de publicación e indicaciones). Diseño lo ve en Contenido ordenado por fecha y sube el material ahí mismo; la pieza pasa a revisión del Cliente. El CM puede editar o borrar el pedido mientras no tenga material.
+- **Cliente**: decide con ✓ (aprobar) o ✗ (no va, con comentario obligatorio) directamente desde cada tarjeta de Aprobaciones, sin abrir la pieza, o desde la vista grande. Tiene una Agenda de solo lectura con lo programado y lo que está en camino.
 - **Formatos**: Foto, Reel (MP4) e Historia (foto o MP4).
 - **Meta Ads**: presupuesto planificado separado entre borradores y campañas en pausa, estimación diaria y aviso de simulación.
 - Tipografía Manrope local (`public/fonts/`), navegación lateral en escritorio y barra inferior según el rol en celular.

@@ -143,6 +143,7 @@ const ddl = `
     id uuid primary key, title text not null, mime text not null, path text not null, created text not null);
   create index if not exists activity_piece on ${schema}.activity (piece, id desc);
   alter table ${schema}.pieces add column if not exists due text;
+  alter table ${schema}.pieces add column if not exists brief text not null default '';
   alter table ${schema}.users enable row level security;
   alter table ${schema}.sessions enable row level security;
   alter table ${schema}.pieces enable row level security;
@@ -358,7 +359,8 @@ async function upload(req, id, user) {
       return pieceOut(tx, created);
     }
     const piece = await visiblePiece(tx, user, id, true);
-    if (!['review', 'changes'].includes(piece.status) || String(piece.revision) !== form.get('revision')) fail(409, 'La pieza cambió. Volvé a abrirla.');
+    if (!['review', 'changes', 'requested'].includes(piece.status) || String(piece.revision) !== form.get('revision')) fail(409, 'La pieza cambió. Volvé a abrirla.');
+    if (piece.version === 0 && !file) fail(400, 'Adjuntá el material del pedido.');
     if (!file && piece.format !== format) fail(400, 'Adjuntá un archivo para el nuevo formato.');
     const version = piece.version + 1;
     await tx`update ${t.pieces} set title = ${title}, caption = ${caption}, format = ${format}, due = ${due}, status = 'review', version = ${version},
@@ -367,6 +369,42 @@ async function upload(req, id, user) {
     else await tx`insert into ${t.media} select piece, ${version}, mime, path from ${t.media} where piece = ${id} and version = ${piece.version}`;
     await logEvent(tx, id, version, 'submitted', '', user.name);
     return pieceOut(tx, id);
+  });
+}
+
+/* ---------- Pedidos de contenido (el CM encarga, Diseño entrega) ---------- */
+async function saveRequest(req, id, user) {
+  const input = await jsonBody(req);
+  const title = field(input.title, 'El título', 100);
+  const brief = field(input.brief, 'Las indicaciones', 1000, false);
+  const format = input.format;
+  if (!Object.hasOwn(formats, format)) fail(400, 'Elegí Foto, Reel o Historia.');
+  const due = dueDate(input.due);
+  if (!due) fail(400, 'Elegí la fecha de publicación.');
+  return sql.begin(async tx => {
+    if (!id) {
+      const [designer] = await tx`select id from ${t.users} where role = 'designer' order by id limit 1`;
+      const created = randomUUID();
+      await tx`insert into ${t.pieces} (id,title,caption,format,status,version,updated,scheduled,owner,due,brief)
+        values (${created}, ${title}, '', ${format}, 'requested', 0, ${now()}, null, ${designer?.id || 'diseno'}, ${due}, ${brief})`;
+      await logEvent(tx, created, 0, 'requested', '', user.name);
+      return pieceOut(tx, created);
+    }
+    const piece = await visiblePiece(tx, user, id, true);
+    if (piece.status !== 'requested' || piece.revision !== input.revision) fail(409, 'El pedido cambió. Volvé a abrirlo.');
+    await tx`update ${t.pieces} set title = ${title}, brief = ${brief}, format = ${format}, due = ${due},
+      revision = revision + 1, updated = ${now()} where id = ${id}`;
+    return pieceOut(tx, id);
+  });
+}
+
+async function deleteRequest(req, id, user) {
+  const input = await jsonBody(req);
+  return sql.begin(async tx => {
+    const piece = await visiblePiece(tx, user, id, true);
+    if (piece.status !== 'requested' || piece.revision !== input.revision) fail(409, 'El pedido cambió. Volvé a abrirlo.');
+    await tx`delete from ${t.pieces} where id = ${id}`;
+    return { id };
   });
 }
 
@@ -551,6 +589,17 @@ export default async function handler(req, res) {
       json(res, user.role === 'designer'
         ? await sql`select p.*, m.mime from ${t.pieces} p left join ${t.media} m on m.piece = p.id and m.version = p.version where p.owner = ${user.id} order by p.updated desc, p.id`
         : await sql`select p.*, m.mime from ${t.pieces} p left join ${t.media} m on m.piece = p.id and m.version = p.version order by p.updated desc, p.id`);
+      return;
+    }
+    if (req.method === 'POST' && pathname === '/api/requests') {
+      requireRole(user, 'executive');
+      json(res, await saveRequest(req, null, user), 201);
+      return;
+    }
+    const request = new RegExp(`^/api/requests/(${uuid})(/delete)?$`).exec(pathname);
+    if (request && req.method === 'POST') {
+      requireRole(user, 'executive');
+      json(res, request[2] ? await deleteRequest(req, request[1], user) : await saveRequest(req, request[1], user));
       return;
     }
     if (req.method === 'POST' && pathname === '/api/pieces') {

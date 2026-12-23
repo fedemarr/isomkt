@@ -956,3 +956,38 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px #5
 .event.due-event { display: block }
 .event.due-event i { display: inline-block; margin-right: 5px; vertical-align: 1px }
 .ready .status { white-space: nowrap; flex: none }
+
+/* Pedidos de contenido */
+.status.requested { color: var(--draft); background: var(--draft-bg) }
+.placeholder { display: grid; place-content: center; justify-items: center; gap: 4px; width: 100%; height: 100%; min-height: 100%; background: repeating-linear-gradient(135deg, var(--bg-deep) 0 10px, #e9e3da 10px 20px); color: var(--ink-3) }
+.placeholder svg { width: 22px; height: 22px }
+.placeholder small { font-size: 11px; font-weight: 700 }
+.thumb .placeholder svg { width: 18px; height: 18px }
+.thumb .placeholder small { display: none }
+.card-media .placeholder { position: absolute; inset: 0 }
+.card-media .placeholder svg { width: 38px; height: 38px }
+.card-media .placeholder small { font-size: 13px }
+.stage-placeholder { position: absolute; inset: 60px 28px 28px; display: grid; place-content: center; justify-items: center; gap: 8px; border: 2px dashed #ffffff33; border-radius: 18px; color: #d9d3e6; text-align: center }
+.stage-placeholder svg { width: 44px; height: 44px; opacity: .8 }
+.stage-placeholder strong { font-size: 18px; color: #fff }
+.row-note.brief { color: var(--ink-2); background: var(--draft-bg) }
+.timeline li[data-action="requested"]::before { border-color: var(--draft); background: var(--draft-bg) }
+.event.due-event.st-requested { border-left-color: var(--draft) } .event.due-event.st-requested i { background: var(--draft) }
+
+/* Cliente: ✓ / ✗ desde la tarjeta */
+.card-wrap { display: flex; flex-direction: column; min-width: 0 }
+.card-wrap > .card { flex: 1; border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: 0 }
+.card-decide { display: flex; gap: 8px; padding: 10px; border: 1px solid var(--line); border-top: 1px dashed var(--line-2); border-radius: 0 0 var(--r-lg) var(--r-lg); background: var(--surface); box-shadow: var(--shadow-sm) }
+.decide.sm { min-height: 48px; gap: 8px; padding: 0 10px; font-size: 15px; border-radius: 12px }
+.decide.sm .decide-mark { width: 28px; height: 28px }
+.decide.sm .decide-mark svg { width: 17px; height: 17px }
+.card-wrap.rejecting .card-decide { border-color: #efc0ca; background: #fff8f9 }
+.quick-form { display: grid; gap: 8px; width: 100% }
+.quick-form .field span { font-size: 13.5px; font-weight: 700; color: var(--danger) }
+.quick-form textarea { min-height: 76px }
+.quick-actions { display: flex; gap: 8px; justify-content: flex-end }
+.quick-actions .button { flex: 1 }
+.card-wrap.rejecting { grid-column: 1 / -1; max-width: 560px }
+.card-wrap .card-decide { min-width: 0 }
+.quick-form textarea { width: 100%; box-sizing: border-box }
+@media (max-width: 960px) { .cards:has(.card-wrap) { grid-template-columns: 1fr } .card-wrap.rejecting { max-width: none } }

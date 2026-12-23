@@ -57,7 +57,7 @@ document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon
 /* ==========================================================================
    Datos de referencia
    ========================================================================== */
-const statusLabels = { review: 'En revisión', changes: 'Con cambios', approved: 'Aprobada', scheduled: 'Programada' };
+const statusLabels = { requested: 'Pedido', review: 'En revisión', changes: 'Con cambios', approved: 'Aprobada', scheduled: 'Programada' };
 const formatLabels = { foto: 'Foto', reel: 'Reel', historia: 'Historia' };
 const isVideo = item => item.format === 'reel' || String(item.mime || '').startsWith('video/');
 const dueDay = new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
@@ -79,7 +79,7 @@ const priority = (a, b) => {
   const active = item => item.due && item.status !== 'scheduled' ? 0 : 1;
   return active(a) - active(b) || (active(a) === 0 ? a.due.localeCompare(b.due) : 0) || b.updated.localeCompare(a.updated);
 };
-const filters = { all: 'Todas', review: 'En revisión', changes: 'Con cambios', approved: 'Aprobadas', scheduled: 'Programadas' };
+const filters = { all: 'Todas', requested: 'Pedidos', review: 'En revisión', changes: 'Con cambios', approved: 'Aprobadas', scheduled: 'Programadas' };
 const pages = {
   aprobaciones: { label: 'Aprobaciones', short: 'Aprobar', icon: 'inbox' },
   contenido: { label: 'Contenido', short: 'Contenido', icon: 'grid' },
@@ -98,7 +98,7 @@ const roles = {
   executive: { initials: 'CM', blurb: 'Coordinás el contenido, programás las piezas aprobadas y preparás la pauta.' },
   client: { initials: 'CL', blurb: 'Revisás cada pieza: ✓ para aprobar o ✗ con un comentario. En la Agenda ves todo por fecha.' }
 };
-const messages = { submitted: 'Enviada a revisión', approved: 'Aprobada', changes: 'Cambios solicitados', scheduled: 'Programada', unscheduled: 'Programación cancelada' };
+const messages = { requested: 'Pedido creado', submitted: 'Enviada a revisión', approved: 'Aprobada', changes: 'Cambios solicitados', scheduled: 'Programada', unscheduled: 'Programación cancelada' };
 const zone = 'America/Argentina/Buenos_Aires';
 const shortDate = new Intl.DateTimeFormat('es-AR', { timeZone: zone, day: 'numeric', month: 'short' });
 const fullDate = new Intl.DateTimeFormat('es-AR', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' });
@@ -133,7 +133,7 @@ const agenda = createAgenda({ icon, safe, thumb, tag: item => tag(item), dueChip
 const clientAgenda = createAgenda({ icon, safe, thumb, tag: item => tag(item), dueChip: item => dueChip(item), canCancel: false });
 const studio = createStudio({
   icon, safe, notify,
-  getPieces: () => pieces.filter(item => !isVideo(item)),
+  getPieces: () => pieces.filter(item => item.version && !isVideo(item)),
   getLibrary: () => libraryLoaded ? library : null,
   loadLibrary: () => refreshLibrary(),
   canVersion: piece => ['review', 'changes'].includes(piece.status) && !isVideo(piece),
@@ -168,6 +168,8 @@ let selected = null;
 let selectedCampaign = null;
 let viewVersion = 0;
 let changesOpen = false;
+let quickOpen = null;   // tarjeta del Cliente con el comentario de ✗ abierto
+let quickDraft = '';
 let opening = 0;
 let previewUrl;
 let toastTimer;
@@ -238,6 +240,7 @@ function busy(button, state) {
 const mediaSrc = (item, version = item.version) => '/media/' + item.id + '/' + version;
 
 function visual(item, version = item.version) {
+  if (!item.version) return '<span class="placeholder">' + icon(item.format === 'reel' ? 'play' : item.format === 'historia' ? 'clock' : 'image') + '<small>Por subir</small></span>';
   const url = mediaSrc(item, version);
   if (isVideo(item)) {
     return '<video src="' + url + '#t=0.1" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video><span class="reel-mark">' + icon('play') + '</span>';
@@ -260,12 +263,39 @@ function formatChip(item, dark = false) {
 function card(item, cta) {
   return '<button class="card" data-piece="' + item.id + '" aria-label="' + safe(cta + ': ' + item.title) + '">' +
     '<span class="card-media"><span class="media-fill">' + visual(item) + '</span>' +
-    '<span class="card-badges">' + formatChip(item, true) + '<span class="chip dark">v' + item.version + '</span>' +
+    '<span class="card-badges">' + formatChip(item, true) + (item.version ? '<span class="chip dark">v' + item.version + '</span>' : '<span class="chip dark">Pedido</span>') +
     (item.status === 'review' && item.version > 1 ? '<span class="chip new">Nueva versión</span>' : '') + '</span>' +
     (item.status !== 'review' ? '<span class="card-status">' + tag(item) + '</span>' : '') + '</span>' +
     '<span class="card-body">' + dueChip(item) + '<strong>' + safe(item.title) + '</strong>' +
     (item.caption ? '<span class="caption">' + safe(item.caption) + '</span>' : '') + '</span>' +
     '<span class="card-foot"><span>' + capitalize(ago(item.updated)) + '</span><span class="card-cta">' + cta + icon('arrow-right') + '</span></span></button>';
+}
+
+function quickCard(item) {
+  const open = quickOpen === item.id;
+  return '<div class="card-wrap' + (open ? ' rejecting' : '') + '">' + card(item, 'Ver en grande') + '<div class="card-decide">' + (open
+    ? '<form class="quick-form" data-quick-form="' + item.id + '" novalidate><label class="field"><span>¿Por qué no va?</span>' +
+      '<textarea name="comment" rows="3" maxlength="600" required placeholder="Contale a Diseño qué cambiar.">' + safe(quickDraft) + '</textarea></label>' +
+      '<div class="quick-actions"><button class="button sm" type="button" data-quick-cancel>Volver</button>' +
+      '<button class="button sm danger-solid" type="submit">' + icon('close') + 'Enviar comentario</button></div></form>'
+    : '<button class="decide sm no" type="button" data-quick-no="' + item.id + '" aria-label="No va: ' + safe(item.title) + '"><span class="decide-mark">' + icon('close') + '</span>No va</button>' +
+      '<button class="decide sm yes" type="button" data-quick-yes="' + item.id + '" aria-label="Aprobar: ' + safe(item.title) + '"><span class="decide-mark">' + icon('check') + '</span>Aprobar</button>') +
+    '</div></div>';
+}
+
+async function sendQuick(button, item, action, extra, message) {
+  if (button) busy(button, true);
+  try {
+    await api('/pieces/' + item.id + '/' + action, 'POST', { revision: item.revision, ...extra });
+    quickOpen = null;
+    quickDraft = '';
+    notify(message);
+  } catch (error) {
+    notify(error.message, 'error');
+  } finally {
+    if (button) busy(button, false);
+  }
+  await refresh();
 }
 
 function mini(item, detail) {
@@ -278,10 +308,11 @@ function row(item) {
     ? '<span class="row-date">' + icon('calendar') + timestamp(item.scheduled) + '</span>'
     : '<span class="row-date none">Sin programar</span>';
   const note = item.status === 'changes' && item.comment
-    ? '<span class="row-note">' + icon('message') + '<span>' + safe(item.comment) + '</span></span>' : '';
+    ? '<span class="row-note">' + icon('message') + '<span>' + safe(item.comment) + '</span></span>'
+    : item.status === 'requested' && item.brief ? '<span class="row-note brief">' + icon('info') + '<span>' + safe(item.brief) + '</span></span>' : '';
   return '<article class="row"><button class="row-main" data-piece="' + item.id + '" aria-label="Abrir ' + safe(item.title) + '">' +
     '<span class="row-piece">' + thumb(item) + '<span class="row-title"><strong>' + safe(item.title) + '</strong><small>' +
-    formatLabels[item.format] + ' · Versión ' + item.version + ' · ' + capitalize(ago(item.updated)) + '</small>' + dueChip(item) + note + '</span></span>' +
+    formatLabels[item.format] + ' · ' + (item.version ? 'Versión ' + item.version : 'Por subir') + ' · ' + capitalize(ago(item.updated)) + '</small>' + dueChip(item) + note + '</span></span>' +
     '<span class="row-meta">' + tag(item) + date + '</span>' +
     '<span class="row-go">' + icon('chevron') + '</span></button></article>';
 }
@@ -354,13 +385,13 @@ function renderApprovals() {
   const decided = pieces.filter(item => ['approved', 'scheduled'].includes(item.status)).slice(0, 6);
   const description = !loaded ? 'Cargando la bandeja…'
     : client
-      ? (pending.length ? 'Tenés ' + plural(pending.length, 'pieza esperando', 'piezas esperando') + ' tu decisión. Abrí cada una y marcá ✓ para aprobar o ✗ para pedir cambios.' : 'Estás al día. Cuando Diseño envíe una pieza, va a aparecer acá.')
+      ? (pending.length ? 'Tenés ' + plural(pending.length, 'pieza esperando', 'piezas esperando') + ' tu decisión. Marcá ✓ para aprobar o ✗ para pedir cambios, o tocá la imagen para verla en grande.' : 'Estás al día. Cuando Diseño envíe una pieza, va a aparecer acá.')
       : 'Seguí qué piezas esperan la decisión del Cliente. Aprobar y pedir cambios corresponde al perfil Cliente.';
   let pendingBlock;
   if (loadError) pendingBlock = errorState(loadError, 'data-retry');
   else if (!loaded) pendingBlock = skeletonCards(4);
   else if (!pending.length) pendingBlock = emptyState('check', client ? 'No hay piezas para revisar' : 'Nada esperando al Cliente', client ? 'Todo lo que te enviaron ya tiene una decisión.' : 'Todas las piezas enviadas ya tienen una decisión.', '', 'done');
-  else pendingBlock = '<div class="cards">' + pending.map(item => card(item, client ? 'Revisar' : 'Ver revisión')).join('') + '</div>';
+  else pendingBlock = '<div class="cards">' + pending.map(item => client ? quickCard(item) : card(item, 'Ver revisión')).join('') + '</div>';
 
   view.innerHTML = pageHead('Aprobaciones', description) +
     '<section class="section" aria-labelledby="pending-title"><div class="section-head"><h2 id="pending-title">Para revisar' +
@@ -375,16 +406,21 @@ function renderApprovals() {
 function renderContent() {
   const role = user.role;
   const count = key => key === 'all' ? pieces.length : pieces.filter(item => item.status === key).length;
-  const description = role === 'designer' ? 'Tus piezas, de la primera versión a Instagram. Acá ves también los pedidos de cambios.'
+  const description = role === 'designer' ? 'Tus pedidos y piezas, ordenados por fecha: arriba, lo más urgente.'
     : role === 'client' ? 'Todo el contenido de tu campaña y el estado de cada pieza.'
     : 'Todo el contenido del espacio. Abrí una pieza aprobada para programarla.';
-  const action = role === 'client' ? '' : '<button class="button primary" data-new-piece>' + icon('plus') + 'Nueva pieza</button>';
+  const action = role === 'client' ? ''
+    : role === 'executive' ? '<button class="button" data-new-piece>' + icon('upload') + 'Subir pieza</button><button class="button primary" data-new-request>' + icon('plus') + 'Nuevo pedido</button>'
+    : '<button class="button primary" data-new-piece>' + icon('plus') + 'Nueva pieza</button>';
   let callout = '';
-  const urgent = pieces.filter(item => ['review', 'changes', 'approved'].includes(item.status) && dueInfo(item) && dueInfo(item).days <= 1);
+  const urgent = pieces.filter(item => ['requested', 'review', 'changes', 'approved'].includes(item.status) && dueInfo(item) && dueInfo(item).days <= 1);
   if (loaded && role !== 'client' && urgent.length) {
     const late = urgent.filter(item => dueInfo(item).days < 0).length;
     callout = '<div class="callout urgent"><span class="callout-icon">' + icon('alert') + '</span><p><strong>' + (late ? plural(late, 'pieza atrasada', 'piezas atrasadas') + (urgent.length > late ? ' y ' + plural(urgent.length - late, 'para hoy o mañana', 'para hoy o mañana') : '') : plural(urgent.length, 'pieza sale', 'piezas salen') + ' hoy o mañana') +
       '.</strong> La lista está ordenada por fecha: arriba, lo más urgente.</p></div>';
+  } else if (loaded && role === 'designer' && count('requested')) {
+    callout = '<div class="callout"><span class="callout-icon">' + icon('inbox') + '</span><p><strong>' + plural(count('requested'), 'pedido por hacer', 'pedidos por hacer') +
+      '.</strong> Abrí cada uno, leé las indicaciones y subí el material.</p><button class="button sm" data-filter="requested">Ver pedidos</button></div>';
   } else if (loaded && role === 'designer' && count('changes')) {
     callout = '<div class="callout"><span class="callout-icon">' + icon('message') + '</span><p><strong>' + plural(count('changes'), 'pieza tiene', 'piezas tienen') +
       ' cambios pedidos.</strong> Leé el comentario del Cliente y subí una nueva versión.</p><button class="button sm" data-filter="changes">Ver pedidos</button></div>';
@@ -487,6 +523,7 @@ function renderAgenda() {
   const client = user.role === 'client';
   view.innerHTML = pageHead('Agenda', client ? 'Todo tu contenido por fecha: lo programado y lo que está en camino. Elegí un día para ver el detalle.' : 'Publicaciones de Instagram y fechas de entrega en bloques de 30 días. Elegí un día para ver el detalle.') +
     (loadError ? errorState(loadError, 'data-retry') : '<div id="agenda-root"></div>');
+  if (!client) view.querySelector('.page-head')?.insertAdjacentHTML('beforeend', '<div class="actions"><button class="button primary" data-new-request>' + icon('plus') + 'Nuevo pedido</button></div>');
   const node = $('#agenda-root');
   if (node) (client ? clientAgenda : agenda).mount(node, pieces, loaded);
 }
@@ -661,14 +698,15 @@ function show(content, size = '', focus) {
 function editor(item = null) {
   selected = item;
   const format = item?.format || 'foto';
-  show(modalHead(item ? 'Diseño · Versión ' + (item.version + 1) : 'Diseño', item ? 'Subir nueva versión' : 'Nueva pieza') +
+  show(modalHead(item ? (item.version ? 'Diseño · Versión ' + (item.version + 1) : 'Pedido · ' + formatLabels[item.format]) : 'Diseño', item ? (item.version ? 'Subir nueva versión' : 'Subir material del pedido') : 'Nueva pieza') +
     '<form id="upload-form" class="modal-body stack" novalidate>' +
+    (item?.brief && !item.version ? '<div class="note flush"><span class="note-label">' + icon('info') + 'Indicaciones del CM</span>' + safe(item.brief) + '</div>' : '') +
     (item?.comment ? '<div class="note flush"><span class="note-label">' + icon('message') + 'Pedido del Cliente</span>' + safe(item.comment) + '</div>' : '') +
-    '<div class="field"><span class="field-label">' + (item ? 'Archivo nuevo (opcional)' : 'Archivo') + '</span>' +
-    '<label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.mp4"' + (item ? '' : ' required') + ' aria-describedby="file-help">' +
+    '<div class="field"><span class="field-label">' + (item?.version ? 'Archivo nuevo (opcional)' : 'Archivo') + '</span>' +
+    '<label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.mp4"' + (item?.version ? '' : ' required') + ' aria-describedby="file-help">' +
     '<span class="dropzone-icon">' + icon('upload') + '</span><span class="drop-preview"></span>' +
-    '<span class="drop-text"><strong>' + (item ? 'Arrastrá el archivo nuevo o elegilo' : 'Arrastrá la foto, el Reel o la historia, o elegilo') + '</strong><br>' +
-    '<span class="help" id="file-help">' + (item ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels e historias en MP4 · hasta 50 MB</span></span></label></div>' +
+    '<span class="drop-text"><strong>' + (item?.version ? 'Arrastrá el archivo nuevo o elegilo' : 'Arrastrá la foto, el Reel o la historia, o elegilo') + '</strong><br>' +
+    '<span class="help" id="file-help">' + (item?.version ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels e historias en MP4 · hasta 50 MB</span></span></label></div>' +
     '<label class="field"><span>Título</span><input name="title" maxlength="100" required placeholder="Ej. Agenda de la semana" value="' + safe(item?.title) + '"></label>' +
     '<div class="field"><span class="field-label" id="format-label">Formato</span><div class="choice" role="radiogroup" aria-labelledby="format-label">' +
     '<label><input type="radio" name="format" value="foto"' + (format === 'foto' ? ' checked' : '') + '><span>' + icon('image') + 'Foto</span></label>' +
@@ -680,6 +718,25 @@ function editor(item = null) {
     progressBar + '<p class="notice" role="alert" hidden></p></form>' +
     '<footer class="modal-foot"><button class="button ghost spacer" type="button" data-close-secondary>Cancelar</button>' +
     '<button type="submit" form="upload-form" class="button primary">' + icon('arrow-right') + 'Enviar a revisión</button></footer>', '', 'input[name="file"]');
+}
+
+/* ---------- Pedido de contenido (CM) ---------- */
+function requestEditor(item = null) {
+  selected = item;
+  const format = item?.format || 'foto';
+  show(modalHead('Pedido de contenido', item ? 'Editar pedido' : 'Nuevo pedido') +
+    '<form id="request-form" class="modal-body stack" novalidate>' +
+    '<label class="field"><span>Qué hay que hacer</span><input name="title" maxlength="100" required placeholder="Ej. Reel de la feria del sábado" value="' + safe(item?.title) + '"></label>' +
+    '<div class="field"><span class="field-label" id="request-format-label">Formato</span><div class="choice" role="radiogroup" aria-labelledby="request-format-label">' +
+    ['foto', 'reel', 'historia'].map(key => '<label><input type="radio" name="format" value="' + key + '"' + (format === key ? ' checked' : '') + '><span>' +
+      icon(key === 'foto' ? 'image' : key === 'reel' ? 'play' : 'clock') + formatLabels[key] + '</span></label>').join('') + '</div></div>' +
+    '<label class="field"><span>Fecha de publicación</span><input type="date" name="due" required' + (item ? '' : ' min="' + todayAR() + '"') + ' value="' + safe(item?.due) + '">' +
+    '<span class="help">Diseño ve los pedidos ordenados por esta fecha, con lo urgente arriba.</span></label>' +
+    '<label class="field"><span class="field-row"><span>Indicaciones para Diseño</span><span class="counter" data-counter>' + (item?.brief?.length || 0) + ' / 1000</span></span>' +
+    '<textarea name="brief" maxlength="1000" rows="4" placeholder="Qué mostrar, tono, textos, referencias…">' + safe(item?.brief) + '</textarea></label>' +
+    '<p class="notice" role="alert" hidden></p></form>' +
+    '<footer class="modal-foot"><button class="button ghost spacer" type="button" data-close-secondary>Cancelar</button>' +
+    '<button type="submit" form="request-form" class="button primary">' + icon('check') + (item ? 'Guardar cambios' : 'Crear pedido') + '</button></footer>', '', 'input[name="title"]');
 }
 
 /* ---------- Biblioteca: subir foto ---------- */
@@ -914,6 +971,12 @@ function scheduledText(item) {
 
 function reviewBody(item) {
   const role = user.role;
+  if (item.status === 'requested') {
+    const brief = item.brief ? '<div class="note"><span class="note-label">' + icon('info') + 'Indicaciones del CM</span>' + safe(item.brief) + '</div>' : '';
+    return brief + (role === 'client' ? infoBox('', 'clock', 'En producción', '<br>El equipo está preparando esta pieza.')
+      : role === 'designer' ? infoBox('', 'upload', 'Pedido para hacer', '<br>Cuando lo tengas, subí el material y pasa a revisión del Cliente.')
+      : infoBox('', 'clock', 'Esperando el material de Diseño', '<br>Podés editar o borrar el pedido mientras no tenga material.'));
+  }
   if (role === 'client') {
     if (item.status === 'review') {
       return changesOpen
@@ -939,6 +1002,11 @@ function reviewBody(item) {
 
 function reviewActions(item) {
   const role = user.role;
+  if (item.status === 'requested') {
+    if (role === 'client') return '';
+    return (role === 'executive' ? '<button class="button ghost danger" data-delete-request>' + icon('trash') + 'Borrar</button><button class="button" data-edit-request>' + icon('edit') + 'Editar pedido</button>' : '') +
+      '<button class="button primary" data-edit>' + icon('upload') + 'Subir material</button>';
+  }
   if (role === 'client') {
     if (item.status !== 'review') return '';
     return changesOpen
@@ -959,6 +1027,7 @@ function reviewActions(item) {
 }
 
 function stageMarkup(item, version) {
+  if (!item.version) return '<div class="stage-placeholder">' + icon(item.format === 'reel' ? 'play' : item.format === 'historia' ? 'clock' : 'image') + '<strong>Todavía sin material</strong><span>' + formatLabels[item.format] + (item.due ? ' · para el ' + dueDay.format(new Date(item.due + 'T00:00:00Z')) : '') + '</span></div>';
   const url = mediaSrc(item, version);
   if (version === item.version && isVideo(item)) return '<video src="' + url + '" controls playsinline preload="metadata" aria-label="' + formatLabels[item.format] + ': ' + safe(item.title) + '"></video>';
   return '<img src="' + url + '" alt="' + safe(item.title) + (version !== item.version ? ', versión ' + version : '') + '" data-fallback-video>';
@@ -1005,7 +1074,7 @@ function renderReview({ banner, conflict, focus } = {}) {
     '<div class="panel-head"><span class="eyebrow">Instagram · ' + formatLabels[item.format] + '</span><button class="button icon sm ghost" data-close aria-label="Cerrar">' + icon('close') + '</button></div>' +
     '<div class="panel-scroll">' + bannerHtml +
     (conflict ? '<div class="banner changes" role="alert"><span class="banner-icon">' + icon('alert') + '</span><div><strong>La pieza cambió mientras estaba abierta</strong><p>Te mostramos su estado actual. Revisala antes de decidir.</p></div></div>' : '') +
-    '<div class="meta-line">' + tag(item) + '<span class="chip">Versión ' + item.version + '</span>' + dueChip(item) + '<span class="help">Actualizada ' + ago(item.updated) + '</span></div>' +
+    '<div class="meta-line">' + tag(item) + (item.version ? '<span class="chip">Versión ' + item.version + '</span>' : '') + dueChip(item) + '<span class="help">Actualizada ' + ago(item.updated) + '</span></div>' +
     '<h2 class="panel-title" id="dialog-title">' + safe(item.title) + '</h2>' +
     '<div class="ig-card"><div class="ig-card-head"><span class="ig-avatar"><img src="/images/barrio.jpg" alt=""></span><span><strong>campaña.prueba</strong><small>Texto de la publicación</small></span></div>' +
     (item.caption ? '<p class="ig-caption"><b>campaña.prueba</b> ' + safe(item.caption) + '</p>' : '<p class="ig-caption empty-caption">Sin texto de Instagram.</p>') + '</div>' +
@@ -1083,12 +1152,36 @@ document.addEventListener('visibilitychange', () => {
 
 view.addEventListener('input', event => {
   if (event.target.id === 'search') { query = event.target.value; renderListing(); }
+  if (event.target.closest('[data-quick-form]')) quickDraft = event.target.value;
+});
+
+view.addEventListener('submit', event => {
+  const form = event.target.closest('[data-quick-form]');
+  if (!form) return;
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  const item = pieces.find(candidate => candidate.id === form.dataset.quickForm);
+  if (item) sendQuick(event.submitter, item, 'changes', { comment: form.elements.comment.value }, 'Comentario enviado a Diseño.');
 });
 
 view.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.hasAttribute('data-new-piece')) { opening++; editor(); return; }
+  if (button.hasAttribute('data-new-request')) { opening++; requestEditor(); return; }
+  if (button.hasAttribute('data-quick-cancel')) { quickOpen = null; quickDraft = ''; render(); return; }
+  if (button.dataset.quickNo) {
+    quickOpen = button.dataset.quickNo;
+    quickDraft = '';
+    render();
+    view.querySelector('[data-quick-form] textarea')?.focus();
+    return;
+  }
+  if (button.dataset.quickYes) {
+    const item = pieces.find(candidate => candidate.id === button.dataset.quickYes);
+    if (item) await sendQuick(button, item, 'approve', {}, 'Aprobada: ' + item.title + ' ✓');
+    return;
+  }
   if (button.hasAttribute('data-new-asset')) { assetEditor(); return; }
   if (button.hasAttribute('data-new-campaign')) { campaignView(null); return; }
   if (button.hasAttribute('data-retry-library')) { await refreshLibrary(); return; }
@@ -1150,6 +1243,16 @@ modal.addEventListener('click', event => {
     campaignMutation(button, { action }, action === 'pause' ? 'Campaña de prueba en pausa.' : 'Campaña devuelta a borrador.');
     return;
   }
+  if (button.hasAttribute('data-edit-request')) { requestEditor(selected); return; }
+  if (button.hasAttribute('data-delete-request')) {
+    const item = selected;
+    if (!window.confirm('¿Borrar el pedido «' + item.title + '»?')) return;
+    busy(button, true);
+    api('/requests/' + item.id + '/delete', 'POST', { revision: item.revision })
+      .then(() => { modal.close(); notify('Pedido borrado.'); return refresh(); })
+      .catch(error => { busy(button, false); notify(error.message, 'error'); });
+    return;
+  }
   if (button.hasAttribute('data-edit')) { editor(selected); return; }
   if (button.hasAttribute('data-studio')) {
     const piece = pieces.find(candidate => candidate.id === selected.id) || selected;
@@ -1206,12 +1309,21 @@ modal.addEventListener('submit', event => {
     campaignMutation(event.submitter, { ...payload, piece: id, version: Number(version) }, 'Borrador guardado.');
     return;
   }
+  if (form.id === 'request-form') {
+    const item = selected;
+    const payload = Object.fromEntries(data);
+    if (item) payload.revision = item.revision;
+    mutate(event.submitter, () => api(item ? '/requests/' + item.id : '/requests', 'POST', payload),
+      item ? 'Pedido actualizado.' : 'Pedido creado. Diseño ya lo ve en su lista.',
+      () => ({ kind: '', title: item ? 'Pedido actualizado' : 'Pedido creado', text: 'Diseño lo ve en Contenido, ordenado por fecha.' }));
+    return;
+  }
   if (form.id === 'upload-form') {
     const item = selected;
     if (item) data.set('revision', item.revision);
     const file = data.get('file');
     data.delete('file');
-    if (!item && !file?.size) {
+    if ((!item || !item.version) && !file?.size) {
       const notice = form.querySelector('.notice');
       notice.textContent = 'Adjuntá la foto o el Reel de la pieza.';
       notice.hidden = false;
@@ -1221,7 +1333,7 @@ modal.addEventListener('submit', event => {
       if (file?.size) data.set('upload', await sendFile(file, 'piece', progressReporter(form)));
       return api(item ? '/pieces/' + item.id + '/resubmit' : '/pieces', 'POST', data);
     }, 'Pieza enviada a revisión.',
-      created => ({ kind: '', title: item ? 'Versión ' + created.version + ' enviada' : 'Pieza enviada a revisión', text: 'El Cliente la ve en su bandeja de Aprobaciones.' }));
+      created => ({ kind: '', title: item?.version ? 'Versión ' + created.version + ' enviada' : 'Pieza enviada a revisión', text: 'El Cliente la ve en su bandeja de Aprobaciones.' }));
     return;
   }
   const action = form.dataset.submit;
