@@ -1,15 +1,23 @@
 # Trama
 
-Prototipo local para subir piezas de Instagram, revisarlas y programarlas con datos de prueba.
+Sistema para subir piezas de Instagram, revisarlas y programarlas. Publicado en [isomkt.vercel.app](https://isomkt.vercel.app).
 
 ## Inicio
 
-Con Node.js 24 o posterior, ejecutá `npm start` y abrí [Trama](http://127.0.0.1:4317). La app usa módulos de Node.js y SQLite, sin instalar dependencias. Los archivos y el historial quedan en `data/trama.sqlite`.
+Con Node.js 24, ejecutá `npm install` y después `npm start`, y abrí [Trama](http://127.0.0.1:4317).
 
-1. Abrí **Nueva pieza**, cargá una foto JPG, PNG o WebP, o un Reel MP4 de hasta 24 MB y enviá a revisión.
+Los datos viven en **Supabase**: tablas en Postgres (esquema `trama`) y archivos en Storage (bucket privado `trama`). El servidor crea las tablas, el bucket y los datos de prueba la primera vez. Necesita estas variables en `.env.local` (no se sube a git) y en Vercel:
+
+- `DATABASE_URL`: cadena del pooler de Supabase en **modo sesión** (puerto 5432). El modo transacción (6543) deja consultas colgadas.
+- `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`: solo las usa el servidor.
+- Opcionales: `TRAMA_SCHEMA` (por defecto `trama`), `TRAMA_BUCKET` (`trama`) y `PORT` (4317).
+
+Los archivos se suben desde el navegador directo a Storage con una URL firmada, hasta 50 MB. El servidor verifica el permiso antes de entregar la URL y revisa el tipo real del archivo antes de guardarlo. Para ver un archivo, el servidor comprueba el permiso y redirige a una URL firmada que dura una hora.
+
+1. Abrí **Nueva pieza**, cargá una foto JPG, PNG o WebP, o un Reel MP4 de hasta 50 MB y enviá a revisión.
 2. Abrí la pieza desde **Aprobaciones**. Elegí **Aprobar** o **Pedir cambios**. Un pedido de cambios permite enviar una nueva versión, conservando el historial.
 3. Una vez aprobada, elegí fecha y hora de Buenos Aires en **Programar para IG**. Desde **Calendario**, navegá por bloques de 30 días y seleccioná un día para ver sus piezas o cancelar su programación.
-4. En **Meta Ads**, creá un borrador con una pieza aprobada, objetivo, presupuesto total en ARS y fechas. Guardalo y elegí **Dejar en pausa**. Podés volver a borrador para editarlo. Los estados se guardan en SQLite y no generan gasto.
+4. En **Meta Ads**, creá un borrador con una pieza aprobada, objetivo, presupuesto total en ARS y fechas. Guardalo y elegí **Dejar en pausa**. Podés volver a borrador para editarlo. Los estados se guardan en Supabase y no generan gasto.
 
 La programación es simulada. El prototipo funciona en la dirección local. Publicar en Instagram requiere conectar la cuenta profesional y habilitar los permisos de Meta.
 
@@ -32,7 +40,7 @@ Los accesos de demostración son públicos dentro del prototipo. Para incorporar
 - **Meta Ads**: presupuesto planificado separado entre borradores y campañas en pausa, estimación diaria y aviso de simulación.
 - Tipografía Manrope local (`public/fonts/`), navegación lateral en escritorio y barra inferior según el rol en celular.
 
-Para probar sin tocar los datos del piloto: `TRAMA_DB=/ruta/prueba.sqlite PORT=4400 npm start`.
+Para probar sin tocar los datos reales, usá otro esquema: `TRAMA_SCHEMA=trama_test PORT=4400 npm start`. Al terminar, borralo con `drop schema trama_test cascade`.
 
 ## Imágenes de prueba
 

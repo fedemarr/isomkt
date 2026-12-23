@@ -132,6 +132,36 @@ async function api(path, method = 'GET', data) {
   return payload;
 }
 
+const MAX_FILE = 50 * 1024 * 1024;
+
+// Sube el archivo directo a Supabase Storage con una URL firmada que entrega el servidor.
+async function sendFile(file, purpose, progress) {
+  const ticket = await api('/uploads', 'POST', { purpose, type: file.type, size: file.size });
+  await new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', ticket.url);
+    request.setRequestHeader('Content-Type', file.type);
+    request.setRequestHeader('x-upsert', 'false');
+    request.upload.onprogress = event => { if (event.lengthComputable) progress?.(Math.round(event.loaded / event.total * 100)); };
+    request.onload = () => request.status < 300 ? resolve() : reject(new Error('No pudimos subir el archivo. Volvé a intentar.'));
+    request.onerror = () => reject(new Error('Se cortó la conexión durante la subida.'));
+    request.send(file);
+  });
+  return ticket.path;
+}
+
+function progressReporter(form) {
+  const node = form.querySelector('[data-progress]');
+  return percent => {
+    if (!node) return;
+    node.hidden = false;
+    node.querySelector('span').style.width = percent + '%';
+    node.querySelector('small').textContent = percent < 100 ? 'Subiendo archivo… ' + percent + '%' : 'Verificando archivo…';
+  };
+}
+
+const progressBar = '<div class="progress" data-progress hidden><div class="progress-track"><span></span></div><small></small></div>';
+
 function notify(message, kind = 'ok') {
   const node = $('#toast');
   node.className = 'toast' + (kind === 'error' ? ' error' : '');
@@ -366,7 +396,7 @@ function renderLibrary() {
     return '<article class="photo"><div class="photo-media"><img src="' + url + '" alt="' + safe(asset.title) + '" loading="lazy" decoding="async"></div>' +
       '<div class="photo-body"><div><h3>' + safe(asset.title) + '</h3><small>Subida ' + ago(asset.created) + '</small></div>' +
       '<div class="photo-actions"><button class="button primary sm" data-flyer="' + asset.id + '">' + icon('wand') + 'Crear flyer</button>' +
-      '<a class="button sm" href="' + url + '" download="' + safe(asset.title) + extension + '" aria-label="Descargar ' + safe(asset.title) + '">' + icon('download') + '<span class="sr-only">Descargar</span></a></div></div></article>';
+      '<a class="button sm" href="' + url + '?download=1" download="' + safe(asset.title) + extension + '" aria-label="Descargar ' + safe(asset.title) + '">' + icon('download') + '<span class="sr-only">Descargar</span></a></div></div></article>';
   }).join('') + '</div>';
   view.innerHTML = head + content;
 }
@@ -556,14 +586,14 @@ function editor(item = null) {
     '<label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.mp4"' + (item ? '' : ' required') + ' aria-describedby="file-help">' +
     '<span class="dropzone-icon">' + icon('upload') + '</span><span class="drop-preview"></span>' +
     '<span class="drop-text"><strong>' + (item ? 'Arrastrá el archivo nuevo o elegilo' : 'Arrastrá la foto o el Reel, o elegilo') + '</strong><br>' +
-    '<span class="help" id="file-help">' + (item ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels MP4 · hasta 24 MB</span></span></label></div>' +
+    '<span class="help" id="file-help">' + (item ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels MP4 · hasta 50 MB</span></span></label></div>' +
     '<label class="field"><span>Título</span><input name="title" maxlength="100" required placeholder="Ej. Agenda de la semana" value="' + safe(item?.title) + '"></label>' +
     '<div class="field"><span class="field-label" id="format-label">Formato</span><div class="choice" role="radiogroup" aria-labelledby="format-label">' +
     '<label><input type="radio" name="format" value="foto"' + (format === 'foto' ? ' checked' : '') + '><span>' + icon('image') + 'Foto</span></label>' +
     '<label><input type="radio" name="format" value="reel"' + (format === 'reel' ? ' checked' : '') + '><span>' + icon('play') + 'Reel</span></label></div></div>' +
     '<label class="field"><span class="field-row"><span>Texto de Instagram</span><span class="counter" data-counter>' + (item?.caption?.length || 0) + ' / 2200</span></span>' +
     '<textarea name="caption" maxlength="2200" rows="5" placeholder="Escribí el texto de la publicación…">' + safe(item?.caption) + '</textarea></label>' +
-    '<p class="notice" role="alert" hidden></p></form>' +
+    progressBar + '<p class="notice" role="alert" hidden></p></form>' +
     '<footer class="modal-foot"><button class="button ghost spacer" type="button" data-close-secondary>Cancelar</button>' +
     '<button type="submit" form="upload-form" class="button primary">' + icon('arrow-right') + 'Enviar a revisión</button></footer>', '', 'input[name="file"]');
 }
@@ -573,9 +603,9 @@ function assetEditor() {
   show(modalHead('Fotos de campaña', 'Subir foto') + '<form id="asset-form" class="modal-body stack" novalidate>' +
     '<div class="field"><span class="field-label">Foto</span><label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp" required aria-describedby="asset-help">' +
     '<span class="dropzone-icon">' + icon('upload') + '</span><span class="drop-preview"></span>' +
-    '<span class="drop-text"><strong>Arrastrá la foto o elegila</strong><br><span class="help" id="asset-help">JPG, PNG o WebP · hasta 24 MB</span></span></label></div>' +
+    '<span class="drop-text"><strong>Arrastrá la foto o elegila</strong><br><span class="help" id="asset-help">JPG, PNG o WebP · hasta 50 MB</span></span></label></div>' +
     '<label class="field"><span>Título</span><input name="title" maxlength="100" required placeholder="Ej. Recorrida del sábado"></label>' +
-    '<p class="notice" role="alert" hidden></p></form>' +
+    progressBar + '<p class="notice" role="alert" hidden></p></form>' +
     '<footer class="modal-foot"><button class="button ghost spacer" type="button" data-close-secondary>Cancelar</button>' +
     '<button class="button primary" type="submit" form="asset-form">' + icon('check') + 'Guardar foto</button></footer>', '', 'input[name="file"]');
 }
@@ -588,7 +618,11 @@ async function saveAsset(form, button) {
   const notice = form.querySelector('.notice');
   notice.hidden = true;
   try {
-    await api('/library', 'POST', new FormData(form));
+    const data = new FormData(form);
+    const file = data.get('file');
+    data.delete('file');
+    if (file?.size) data.set('upload', await sendFile(file, 'library', progressReporter(form)));
+    await api('/library', 'POST', data);
     modal.close();
     await refreshLibrary();
     notify('Foto disponible para Diseño.');
@@ -681,6 +715,7 @@ function flyerEditor(asset) {
     notice.textContent = 'No pudimos abrir la foto.';
     notice.hidden = false;
   };
+  photo.crossOrigin = 'anonymous';
   photo.src = '/library/' + asset.id;
   counters();
   form.addEventListener('submit', event => {
@@ -755,7 +790,7 @@ async function campaignMutation(button, data, message) {
   try {
     const saved = await api('/campaigns' + (item ? '/' + item.id : ''), 'POST', { ...data, revision: item?.revision });
     campaignView(saved);
-    await refreshCampaigns();
+    refreshCampaigns();
     notify(message);
   } catch (error) {
     if (error.status === 409 && item) {
@@ -1081,7 +1116,18 @@ modal.addEventListener('submit', event => {
   if (form.id === 'upload-form') {
     const item = selected;
     if (item) data.set('revision', item.revision);
-    mutate(event.submitter, () => api(item ? '/pieces/' + item.id + '/resubmit' : '/pieces', 'POST', data), 'Pieza enviada a revisión.',
+    const file = data.get('file');
+    data.delete('file');
+    if (!item && !file?.size) {
+      const notice = form.querySelector('.notice');
+      notice.textContent = 'Adjuntá la foto o el Reel de la pieza.';
+      notice.hidden = false;
+      return;
+    }
+    mutate(event.submitter, async () => {
+      if (file?.size) data.set('upload', await sendFile(file, 'piece', progressReporter(form)));
+      return api(item ? '/pieces/' + item.id + '/resubmit' : '/pieces', 'POST', data);
+    }, 'Pieza enviada a revisión.',
       created => ({ kind: '', title: item ? 'Versión ' + created.version + ' enviada' : 'Pieza enviada a revisión', text: 'El Cliente la ve en su bandeja de Aprobaciones.' }));
     return;
   }
@@ -1112,8 +1158,8 @@ modal.addEventListener('change', event => {
   const isVideo = file.type === 'video/mp4';
   const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
   const allowVideo = input.accept.includes('.mp4');
-  if (file.size > 24 * 1024 * 1024 || !(isImage || (isVideo && allowVideo))) {
-    notice.textContent = file.size > 24 * 1024 * 1024 ? 'El archivo supera el límite de 24 MB.' : 'Usá JPG, PNG o WebP' + (allowVideo ? ' para fotos y MP4 para Reels.' : '.');
+  if (file.size > MAX_FILE || !(isImage || (isVideo && allowVideo))) {
+    notice.textContent = file.size > MAX_FILE ? 'El archivo supera el límite de 50 MB.' : 'Usá JPG, PNG o WebP' + (allowVideo ? ' para fotos y MP4 para Reels.' : '.');
     notice.hidden = false;
     input.value = '';
     return;
