@@ -1,4 +1,5 @@
 import { createAgenda } from './agenda.js';
+import { createStudio } from './studio.js';
 
 /* ==========================================================================
    Íconos (trazo 1.7, 24 px)
@@ -33,6 +34,19 @@ const paths = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/>',
   alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5m0 2.5v.2"/>',
   sparkle: '<path d="M12 3.5c.6 4.3 2.2 5.9 6.5 6.5-4.3.6-5.9 2.2-6.5 6.5-.6-4.3-2.2-5.9-6.5-6.5 4.3-.6 5.9-2.2 6.5-6.5zM18.5 15.5c.3 1.9 1 2.6 2.9 2.9-1.9.3-2.6 1-2.9 2.9-.3-1.9-1-2.6-2.9-2.9 1.9-.3 2.6-1 2.9-2.9z"/>',
+  undo: '<path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H15a4.5 4.5 0 0 1 0 9h-3"/>',
+  redo: '<path d="m15 14 4.5-4.5L15 5"/><path d="M19.5 9.5H9a4.5 4.5 0 0 0 0 9h3"/>',
+  type: '<path d="M5 7V5h14v2M12 5v14m-3 0h6"/>',
+  square: '<rect x="4.5" y="4.5" width="15" height="15" rx="2.5"/>',
+  sliders: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  film: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.5 4.5v15m9-15v15M3.5 9h4m9 0h4m-17 6h4m9 0h4"/>',
+  trash: '<path d="M4.5 7h15M10 11v6m4-6v6M6 7l1 12.5h10L18 7M9 7V4.5h6V7"/>',
+  'arrow-up': '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  'arrow-down': '<path d="M12 5v14m-6-6 6 6 6-6"/>',
+  flip: '<path d="M12 3.5v17M9 7 4 17h5zm6 0 5 10h-5z"/>',
+  'align-left': '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
+  'align-center': '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
+  'align-right': '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
   flask: '<path d="M9.5 3.5h5M10 3.5v6L5 18.5A1.5 1.5 0 0 0 6.3 20.5h11.4a1.5 1.5 0 0 0 1.3-2L14 9.5v-6M7.5 15h9"/>'
 };
 const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
@@ -49,17 +63,18 @@ const filters = { all: 'Todas', review: 'En revisión', changes: 'Con cambios', 
 const pages = {
   aprobaciones: { label: 'Aprobaciones', short: 'Aprobar', icon: 'inbox' },
   contenido: { label: 'Contenido', short: 'Contenido', icon: 'grid' },
+  estudio: { label: 'Estudio', short: 'Estudio', icon: 'wand' },
   biblioteca: { label: 'Fotos de campaña', short: 'Fotos', icon: 'image' },
   calendario: { label: 'Agenda', short: 'Agenda', icon: 'calendar' },
   campanas: { label: 'Meta Ads', short: 'Meta Ads', icon: 'megaphone' }
 };
 const access = {
-  designer: ['contenido', 'biblioteca'],
-  executive: ['aprobaciones', 'contenido', 'biblioteca', 'calendario', 'campanas'],
+  designer: ['contenido', 'estudio', 'biblioteca'],
+  executive: ['aprobaciones', 'contenido', 'estudio', 'biblioteca', 'calendario', 'campanas'],
   client: ['aprobaciones', 'contenido']
 };
 const roles = {
-  designer: { initials: 'DI', blurb: 'Subís piezas y nuevas versiones, usás las fotos de campaña y armás flyers.' },
+  designer: { initials: 'DI', blurb: 'Editás fotos, videos y Reels en el Estudio, subís piezas y respondés a los cambios.' },
   executive: { initials: 'CM', blurb: 'Coordinás el contenido, programás las piezas aprobadas y preparás la pauta.' },
   client: { initials: 'CL', blurb: 'Revisás cada pieza y decidís: aprobarla o pedir cambios.' }
 };
@@ -95,6 +110,25 @@ const modal = $('#modal');
 const modalContent = $('#dialog-content');
 const view = $('#view');
 const agenda = createAgenda({ icon, safe, thumb, canCancel: true });
+const studio = createStudio({
+  icon, safe, notify,
+  getPieces: () => pieces,
+  getLibrary: () => libraryLoaded ? library : null,
+  loadLibrary: () => refreshLibrary(),
+  canVersion: piece => ['review', 'changes'].includes(piece.status),
+  handoff: (file, piece, name) => {
+    opening++;
+    editor(piece || null);
+    const form = $('#upload-form');
+    if (!piece) form.elements.title.value = (name || '').slice(0, 100);
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    form.elements.file.files = transfer.files;
+    form.elements.file.dispatchEvent(new Event('change', { bubbles: true }));
+    form.elements[piece ? 'caption' : 'title'].focus();
+  }
+});
+let pendingStudio = null;
 let pieces = [];
 let campaigns = [];
 let library = [];
@@ -264,7 +298,7 @@ function renderNav() {
   const current = key => key === page ? ' aria-current="page"' : '';
   $('#nav').innerHTML = '<span class="nav-label">Operación</span>' + allowed.map(key =>
     '<a class="nav-link" href="#' + key + '"' + current(key) + '>' + icon(pages[key].icon) + '<span>' + pages[key].label + '</span>' + badge(key) + '</a>').join('');
-  $('#tabbar').innerHTML = allowed.map(key =>
+  $('#tabbar').innerHTML = allowed.filter(key => !(key === 'estudio' && user.role === 'executive')).map(key =>
     '<a class="tab-link" href="#' + key + '"' + current(key) + '><span class="tab-ico">' + icon(pages[key].icon) + '</span>' + (key === 'aprobaciones' && user.role !== 'client' ? 'Revisión' : pages[key].short) + badge(key) + '</a>').join('');
   document.title = pages[page].label + ' · Trama';
 }
@@ -282,6 +316,7 @@ function render() {
   if (page === 'contenido') renderContent();
   if (page === 'biblioteca') renderLibrary();
   if (page === 'calendario') renderAgenda();
+  if (page === 'estudio') renderStudio();
   if (page === 'campanas') renderCampaigns();
   if (searchFocused) {
     const input = $('#search');
@@ -395,11 +430,31 @@ function renderLibrary() {
     const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[asset.mime] || '';
     return '<article class="photo"><div class="photo-media"><img src="' + url + '" alt="' + safe(asset.title) + '" loading="lazy" decoding="async"></div>' +
       '<div class="photo-body"><div><h3>' + safe(asset.title) + '</h3><small>Subida ' + ago(asset.created) + '</small></div>' +
-      '<div class="photo-actions"><button class="button primary sm" data-flyer="' + asset.id + '">' + icon('wand') + 'Crear flyer</button>' +
+      '<div class="photo-actions"><button class="button primary sm" data-studio-asset="' + asset.id + '">' + icon('wand') + 'Editar en Estudio</button>' +
+      '<button class="button sm" data-flyer="' + asset.id + '" aria-label="Flyer rápido de ' + safe(asset.title) + '">Flyer</button>' +
       '<a class="button sm" href="' + url + '?download=1" download="' + safe(asset.title) + extension + '" aria-label="Descargar ' + safe(asset.title) + '">' + icon('download') + '<span class="sr-only">Descargar</span></a></div></div></article>';
   }).join('') + '</div>';
   view.innerHTML = head + content;
 }
+
+/* ---------- Estudio ---------- */
+function renderStudio() {
+  if (!studio.isMounted()) studio.mount(view);
+  else studio.refreshSources();
+  if (pendingStudio) {
+    const { piece, asset } = pendingStudio;
+    pendingStudio = null;
+    (piece ? studio.open(piece) : studio.openAsset(asset)).catch(error => notify(error.message, 'error'));
+  }
+}
+
+function goStudio(target) {
+  pendingStudio = target;
+  if (page === 'estudio') renderStudio();
+  else location.hash = '#estudio';
+}
+
+window.addEventListener('beforeunload', event => { if (studio.dirty()) event.preventDefault(); });
 
 /* ---------- Agenda ---------- */
 function renderAgenda() {
@@ -862,7 +917,8 @@ function reviewActions(item) {
       : '<button class="button lg" type="button" data-toggle="changes">' + icon('message') + 'Pedir cambios</button><button class="button lg success" type="button" data-action="approve">' + icon('check') + 'Aprobar</button>';
   }
   if (['review', 'changes'].includes(item.status)) {
-    return '<button class="button' + (item.status === 'changes' ? ' primary' : '') + '" data-edit>' + icon('upload') + 'Subir nueva versión</button>';
+    return '<button class="button" data-studio>' + icon('wand') + 'Editar en Estudio</button>' +
+      '<button class="button' + (item.status === 'changes' ? ' primary' : '') + '" data-edit>' + icon('upload') + 'Subir versión</button>';
   }
   if (role === 'designer') return '';
   if (item.status === 'approved') {
@@ -1010,6 +1066,7 @@ view.addEventListener('click', async event => {
   if (button.hasAttribute('data-retry')) { await refresh(); return; }
   if (button.hasAttribute('data-clear-search')) { query = ''; render(); $('#search')?.focus(); return; }
   if (button.dataset.flyer) { flyerEditor(library.find(asset => asset.id === button.dataset.flyer)); return; }
+  if (button.dataset.studioAsset) { goStudio({ asset: library.find(asset => asset.id === button.dataset.studioAsset) }); return; }
   if (button.dataset.layout) {
     layout = button.dataset.layout;
     localStorage.setItem('trama:layout', layout);
@@ -1064,6 +1121,12 @@ modal.addEventListener('click', event => {
     return;
   }
   if (button.hasAttribute('data-edit')) { editor(selected); return; }
+  if (button.hasAttribute('data-studio')) {
+    const piece = pieces.find(candidate => candidate.id === selected.id) || selected;
+    modal.close();
+    goStudio({ piece });
+    return;
+  }
   if (button.dataset.adFrom) { const id = button.dataset.adFrom; modal.close(); location.hash = '#campanas'; campaignView(null, id); return; }
   if (button.dataset.open) { openPiece(button.dataset.open).catch(error => notify(error.message, 'error')); return; }
   if (button.dataset.step) { stepReview(Number(button.dataset.step)); return; }

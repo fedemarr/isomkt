@@ -446,6 +446,7 @@ const types = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/agenda.js': ['agenda.js', 'text/javascript; charset=utf-8'],
+  '/studio.js': ['studio.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/fonts/manrope-400.woff2': ['fonts/manrope-400.woff2', 'font/woff2'],
   '/fonts/manrope-500.woff2': ['fonts/manrope-500.woff2', 'font/woff2'],
