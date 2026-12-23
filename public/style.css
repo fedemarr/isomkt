@@ -907,3 +907,52 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px #5
   .formats button { flex: 1; justify-content: center; padding: 0 6px; font-size: 12px }
   .studio-actions [data-download] span { display: none }
 }
+
+/* Fechas y urgencia */
+.due { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 3px 9px 3px 7px; border-radius: 99px; font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; background: var(--bg-deep); color: var(--ink-2) }
+.due svg { width: 13px; height: 13px; flex: none }
+.due.overdue { background: var(--danger); color: #fff }
+.due.today { background: #e0571f; color: #fff }
+.due.soon { background: var(--review-bg); color: var(--review) }
+.due.later { background: var(--scheduled-bg); color: var(--scheduled) }
+.due.calm { background: var(--bg-deep); color: var(--ink-3); font-weight: 600 }
+.card-body .due { margin-bottom: 6px }
+.row-title .due, .mini .due { margin-top: 5px }
+.mini > span:nth-of-type(2) { display: grid; justify-items: start }
+.meta-line .due { font-size: 12.5px }
+.ready .due { margin-top: 4px }
+.ready > span { display: grid; justify-items: start; min-width: 0 }
+.callout.urgent { background: #fdecef; border-color: #f4c3cd }
+.callout.urgent .callout-icon { background: var(--danger); color: #fff }
+
+/* Cliente: ✓ y ✗ */
+.panel-actions:has(.decide) { gap: 12px }
+.decide { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 62px; padding: 0 18px; border-radius: 16px; font-size: 17px; font-weight: 700; border: 2px solid transparent; transition: transform .12s var(--ease), background .15s, box-shadow .15s }
+.decide:active { transform: scale(.97) }
+.decide-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50% }
+.decide-mark svg { width: 21px; height: 21px; stroke-width: 2.6 }
+.decide.no { background: var(--surface); border-color: #efc0ca; color: var(--danger) }
+.decide.no .decide-mark { background: var(--changes-bg) }
+.decide.no:hover { background: #fdf1f4; border-color: var(--danger) }
+.decide.yes { background: var(--approved); color: #fff; box-shadow: 0 10px 22px -12px #17684cb3 }
+.decide.yes .decide-mark { background: #ffffff2e }
+.decide.yes:hover { background: #12583f }
+.decide:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
+.button.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff }
+.button.danger-solid:hover { background: #95203a }
+
+/* Agenda: entregas */
+.event.due-event { display: flex; align-items: center; gap: 5px; background: var(--surface); color: var(--ink-2); border: 1px dashed var(--line-2); border-left: 3px solid var(--review) }
+.event.due-event i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--review) }
+.event.due-event.st-changes { border-left-color: var(--changes) } .event.due-event.st-changes i { background: var(--changes) }
+.event.due-event.st-approved { border-left-color: var(--approved) } .event.due-event.st-approved i { background: var(--approved) }
+.agenda-legend { display: flex; gap: 14px; margin-top: 4px; font-size: 12px; color: var(--ink-3) }
+.agenda-legend span { display: inline-flex; align-items: center; gap: 6px }
+.agenda-legend i { width: 14px; height: 10px; border-radius: 3px }
+.lg-pub { background: var(--scheduled-bg); border-left: 3px solid var(--scheduled) }
+.lg-due { background: var(--surface); border: 1px dashed var(--line-2); border-left: 3px solid var(--review) }
+.slot-time.due-label { color: var(--review); font-size: 12px }
+.slot .status { margin-top: 4px; width: fit-content }
+.event.due-event { display: block }
+.event.due-event i { display: inline-block; margin-right: 5px; vertical-align: 1px }
+.ready .status { white-space: nowrap; flex: none }

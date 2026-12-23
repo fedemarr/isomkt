@@ -12,9 +12,11 @@ const today = () => localDay.format(new Date());
 
 /**
  * Agenda de 30 días. Conserva el estado (inicio y día elegido) entre renders.
- * helpers: { icon, safe, thumb, canCancel }
+ * helpers: { icon, safe, thumb, tag, dueChip, canCancel }
+ * canCancel = vista del CM (cancela programaciones); sin él, vista de solo lectura (Cliente).
  */
-export function createAgenda({ icon, safe, thumb, canCancel }) {
+const formatName = { foto: 'Foto', reel: 'Reel', historia: 'Historia' };
+export function createAgenda({ icon, safe, thumb, tag, dueChip, canCancel }) {
   let start = today();
   let selected = start;
 
@@ -24,29 +26,36 @@ export function createAgenda({ icon, safe, thumb, canCancel }) {
     const lastDate = asDate(through);
     const range = firstDate.getUTCFullYear() === lastDate.getUTCFullYear() ? dayMonth : dayMonthYear;
     const days = new Map(Array.from({ length: 30 }, (_, index) => [dayId(addDays(start, index)), []]));
+    const dues = new Map([...days.keys()].map(day => [day, []]));
     for (const item of pieces) {
-      if (item.status !== 'scheduled' || !item.scheduled) continue;
-      days.get(localDay.format(new Date(item.scheduled)))?.push(item);
+      if (item.status === 'scheduled' && item.scheduled) days.get(localDay.format(new Date(item.scheduled)))?.push(item);
+      else if (item.due) dues.get(item.due)?.push(item);
     }
     for (const entries of days.values()) entries.sort((a, b) => a.scheduled.localeCompare(b.scheduled));
     const before = (firstDate.getUTCDay() + 6) % 7;
     const after = (7 - (before + days.size) % 7) % 7;
     const blank = '<span class="day-blank" aria-hidden="true"></span>';
     const now = today();
-    const inRange = [...days.values()].reduce((total, list) => total + list.length, 0);
+    const inRange = [...days.values()].reduce((total, list) => total + list.length, 0) + [...dues.values()].reduce((total, list) => total + list.length, 0);
     const selectedItems = days.get(selected) || [];
+    const selectedDues = dues.get(selected) || [];
     const ready = pieces.filter(item => item.status === 'approved');
+    const upcoming = pieces.filter(item => item.status !== 'scheduled' && item.due).sort((a, b) => a.due.localeCompare(b.due));
+    const undated = pieces.filter(item => item.status !== 'scheduled' && !item.due).length;
 
     const grid = [...days].map(([day, entries], index) => {
       const date = asDate(day);
-      const count = entries.length;
-      const label = longDay.format(date) + ', ' + (count === 0 ? 'sin piezas' : count === 1 ? '1 pieza programada' : count + ' piezas programadas');
+      const pending = dues.get(day);
+      const count = entries.length + pending.length;
+      const label = longDay.format(date) + ', ' + (count === 0 ? 'sin piezas' : count === 1 ? '1 pieza' : count + ' piezas');
+      const events = [...entries.map(item => '<span class="event"><b>' + clock.format(new Date(item.scheduled)) + '</b> ' + safe(item.title) + '</span>'),
+        ...pending.map(item => '<span class="event due-event st-' + item.status + '"><i></i>' + safe(item.title) + '</span>')];
       const weekend = [0, 6].includes(date.getUTCDay());
       const showMonth = index === 0 || date.getUTCDate() === 1;
       return '<button class="day' + (count ? ' has-items' : '') + (weekend ? ' weekend' : '') + '" data-day="' + day + '" aria-pressed="' + (selected === day) +
         '" aria-label="' + label + '"' + (now === day ? ' aria-current="date"' : '') + '>' +
         '<span class="day-top"><span class="day-num">' + date.getUTCDate() + '</span>' + (showMonth ? '<span class="day-month">' + monthShort.format(date).replace('.', '') + '</span>' : '') + '</span>' +
-        entries.slice(0, 2).map(item => '<span class="event"><b>' + clock.format(new Date(item.scheduled)) + '</b> ' + safe(item.title) + '</span>').join('') +
+        events.slice(0, 2).join('') +
         (count > 2 ? '<span class="event-more">+' + (count - 2) + ' más</span>' : '') +
         (count ? '<span class="day-dots" aria-hidden="true">' + '<span></span>'.repeat(Math.min(count, 3)) + '</span>' : '') +
         '</button>';
@@ -54,12 +63,20 @@ export function createAgenda({ icon, safe, thumb, canCancel }) {
 
     const slots = !loaded
       ? '<p class="side-empty">Cargando agenda…</p>'
-      : selectedItems.length
+      : selectedItems.length || selectedDues.length
         ? selectedItems.map(item => '<div class="slot"><span class="slot-time">' + clock.format(new Date(item.scheduled)) + '</span>' + thumb(item) +
-          '<span><strong>' + safe(item.title) + '</strong><span class="help">' + (item.format === 'reel' ? 'Reel' : 'Foto') + ' · v' + item.version + '</span></span>' +
+          '<span><strong>' + safe(item.title) + '</strong><span class="help">' + formatName[item.format] + ' · v' + item.version + ' · Programada</span></span>' +
           '<span class="slot-actions"><button class="button sm" data-piece="' + item.id + '">Abrir</button>' +
-          (canCancel ? '<button class="button sm danger" data-unschedule="' + item.id + '">Cancelar programación</button>' : '') + '</span></div>').join('')
-        : '<p class="side-empty">No hay piezas programadas para este día.</p>';
+          (canCancel ? '<button class="button sm danger" data-unschedule="' + item.id + '">Cancelar programación</button>' : '') + '</span></div>').join('') +
+          selectedDues.map(item => '<div class="slot"><span class="slot-time due-label">Entrega</span>' + thumb(item) +
+          '<span><strong>' + safe(item.title) + '</strong><span class="help">' + formatName[item.format] + ' · v' + item.version + '</span>' + tag(item) + '</span>' +
+          '<span class="slot-actions"><button class="button sm" data-piece="' + item.id + '">Abrir</button></span></div>').join('')
+        : '<p class="side-empty">No hay piezas para este día.</p>';
+
+    const upcomingList = upcoming.length
+      ? upcoming.slice(0, 12).map(item => '<button class="ready" data-piece="' + item.id + '">' + thumb(item) + '<span><strong>' + safe(item.title) +
+        '</strong>' + dueChip(item) + '</span>' + tag(item) + '</button>').join('')
+      : '<p class="side-empty">No hay contenido en camino con fecha.</p>';
 
     const readyList = ready.length
       ? ready.map(item => '<button class="ready" data-piece="' + item.id + '">' + thumb(item) + '<span><strong>' + safe(item.title) +
@@ -68,7 +85,8 @@ export function createAgenda({ icon, safe, thumb, canCancel }) {
 
     return '<div class="agenda-layout"><div class="agenda-card">' +
       '<div class="agenda-bar"><div><h2>' + range.format(firstDate) + ' – ' + dayMonthYear.format(lastDate) + '</h2>' +
-      '<p>' + icon('clock') + 'Hora de Buenos Aires (GMT−3) · ' + (inRange === 1 ? '1 pieza' : inRange + ' piezas') + ' en este período</p></div>' +
+      '<p>' + icon('clock') + 'Hora de Buenos Aires (GMT−3) · ' + (inRange === 1 ? '1 pieza' : inRange + ' piezas') + ' en este período</p>' +
+      '<p class="agenda-legend"><span><i class="lg-pub"></i>Programada</span><span><i class="lg-due"></i>Fecha de entrega</span></p></div>' +
       '<div class="agenda-controls"><button class="button icon sm prev" data-agenda="previous" aria-label="30 días anteriores">' + icon('chevron') + '</button>' +
       '<button class="button sm" data-agenda="today"' + (start === now ? ' aria-disabled="true"' : '') + '>Hoy</button>' +
       '<button class="button icon sm" data-agenda="next" aria-label="30 días siguientes">' + icon('chevron') + '</button></div></div>' +
@@ -76,8 +94,10 @@ export function createAgenda({ icon, safe, thumb, canCancel }) {
       '<div class="days">' + blank.repeat(before) + grid + blank.repeat(after) + '</div></div>' +
       '<aside class="agenda-side">' +
       '<section class="side-card" aria-live="polite"><header><h2>' + longDay.format(asDate(selected)) + '</h2><p>' +
-      (selected === now ? 'Hoy · ' : '') + (selectedItems.length === 1 ? '1 publicación' : selectedItems.length + ' publicaciones') + '</p></header>' + slots + '</section>' +
-      '<section class="side-card"><header><h2>Listas para programar</h2><p>Aprobadas por el Cliente, sin fecha todavía.</p></header>' + readyList + '</section>' +
+      (selected === now ? 'Hoy · ' : '') + (selectedItems.length === 1 ? '1 publicación' : selectedItems.length + ' publicaciones') + (selectedDues.length ? ' · ' + (selectedDues.length === 1 ? '1 entrega' : selectedDues.length + ' entregas') : '') + '</p></header>' + slots + '</section>' +
+      (canCancel
+        ? '<section class="side-card"><header><h2>Listas para programar</h2><p>Aprobadas por el Cliente, sin publicación programada.</p></header>' + readyList + '</section>'
+        : '<section class="side-card"><header><h2>Contenido en camino</h2><p>Ordenado por fecha prevista' + (undated ? ' · ' + undated + ' sin fecha' : '') + '.</p></header>' + upcomingList + '</section>') +
       '</aside></div>';
   }
 

@@ -58,7 +58,27 @@ document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon
    Datos de referencia
    ========================================================================== */
 const statusLabels = { review: 'En revisión', changes: 'Con cambios', approved: 'Aprobada', scheduled: 'Programada' };
-const formatLabels = { foto: 'Foto', reel: 'Reel' };
+const formatLabels = { foto: 'Foto', reel: 'Reel', historia: 'Historia' };
+const isVideo = item => item.format === 'reel' || String(item.mime || '').startsWith('video/');
+const dueDay = new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const todayAR = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short' }).format(new Date());
+/* Urgencia según la fecha de publicación prevista. Las programadas ya no apuran. */
+function dueInfo(item) {
+  if (!item.due) return null;
+  const days = Math.round((Date.parse(item.due + 'T00:00:00Z') - Date.parse(todayAR() + 'T00:00:00Z')) / 86400000);
+  const date = dueDay.format(new Date(item.due + 'T00:00:00Z')).replace('.', '');
+  if (item.status === 'scheduled') return { days, cls: 'calm', label: 'Fecha ' + date };
+  if (days < 0) return { days, cls: 'overdue', label: 'Atrasada · ' + date };
+  if (days === 0) return { days, cls: 'today', label: 'Para hoy' };
+  if (days === 1) return { days, cls: 'soon', label: 'Para mañana' };
+  if (days <= 3) return { days, cls: 'soon', label: 'En ' + days + ' días · ' + date };
+  return { days, cls: 'later', label: 'Para el ' + date };
+}
+const dueChip = item => { const info = dueInfo(item); return info ? '<span class="due ' + info.cls + '">' + icon('calendar') + info.label + '</span>' : ''; };
+const priority = (a, b) => {
+  const active = item => item.due && item.status !== 'scheduled' ? 0 : 1;
+  return active(a) - active(b) || (active(a) === 0 ? a.due.localeCompare(b.due) : 0) || b.updated.localeCompare(a.updated);
+};
 const filters = { all: 'Todas', review: 'En revisión', changes: 'Con cambios', approved: 'Aprobadas', scheduled: 'Programadas' };
 const pages = {
   aprobaciones: { label: 'Aprobaciones', short: 'Aprobar', icon: 'inbox' },
@@ -71,12 +91,12 @@ const pages = {
 const access = {
   designer: ['contenido', 'estudio', 'biblioteca'],
   executive: ['aprobaciones', 'contenido', 'estudio', 'biblioteca', 'calendario', 'campanas'],
-  client: ['aprobaciones', 'contenido']
+  client: ['aprobaciones', 'contenido', 'calendario']
 };
 const roles = {
-  designer: { initials: 'DI', blurb: 'Editás fotos, videos y Reels en el Estudio, subís piezas y respondés a los cambios.' },
+  designer: { initials: 'DI', blurb: 'Subís fotos, Reels e historias, editás fotos en el Estudio y resolvés primero lo más urgente.' },
   executive: { initials: 'CM', blurb: 'Coordinás el contenido, programás las piezas aprobadas y preparás la pauta.' },
-  client: { initials: 'CL', blurb: 'Revisás cada pieza y decidís: aprobarla o pedir cambios.' }
+  client: { initials: 'CL', blurb: 'Revisás cada pieza: ✓ para aprobar o ✗ con un comentario. En la Agenda ves todo por fecha.' }
 };
 const messages = { submitted: 'Enviada a revisión', approved: 'Aprobada', changes: 'Cambios solicitados', scheduled: 'Programada', unscheduled: 'Programación cancelada' };
 const zone = 'America/Argentina/Buenos_Aires';
@@ -109,13 +129,14 @@ const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
 const modal = $('#modal');
 const modalContent = $('#dialog-content');
 const view = $('#view');
-const agenda = createAgenda({ icon, safe, thumb, canCancel: true });
+const agenda = createAgenda({ icon, safe, thumb, tag: item => tag(item), dueChip: item => dueChip(item), canCancel: true });
+const clientAgenda = createAgenda({ icon, safe, thumb, tag: item => tag(item), dueChip: item => dueChip(item), canCancel: false });
 const studio = createStudio({
   icon, safe, notify,
-  getPieces: () => pieces,
+  getPieces: () => pieces.filter(item => !isVideo(item)),
   getLibrary: () => libraryLoaded ? library : null,
   loadLibrary: () => refreshLibrary(),
-  canVersion: piece => ['review', 'changes'].includes(piece.status),
+  canVersion: piece => ['review', 'changes'].includes(piece.status) && !isVideo(piece),
   handoff: (file, piece, name) => {
     opening++;
     editor(piece || null);
@@ -218,7 +239,7 @@ const mediaSrc = (item, version = item.version) => '/media/' + item.id + '/' + v
 
 function visual(item, version = item.version) {
   const url = mediaSrc(item, version);
-  if (item.format === 'reel') {
+  if (isVideo(item)) {
     return '<video src="' + url + '#t=0.1" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video><span class="reel-mark">' + icon('play') + '</span>';
   }
   return '<img src="' + url + '" alt="" loading="lazy" decoding="async">';
@@ -233,7 +254,7 @@ function tag(item) {
 }
 
 function formatChip(item, dark = false) {
-  return '<span class="chip' + (dark ? ' dark' : '') + '">' + icon(item.format === 'reel' ? 'play' : 'image') + formatLabels[item.format] + '</span>';
+  return '<span class="chip' + (dark ? ' dark' : '') + '">' + icon(isVideo(item) ? 'play' : 'image') + formatLabels[item.format] + '</span>';
 }
 
 function card(item, cta) {
@@ -242,14 +263,14 @@ function card(item, cta) {
     '<span class="card-badges">' + formatChip(item, true) + '<span class="chip dark">v' + item.version + '</span>' +
     (item.status === 'review' && item.version > 1 ? '<span class="chip new">Nueva versión</span>' : '') + '</span>' +
     (item.status !== 'review' ? '<span class="card-status">' + tag(item) + '</span>' : '') + '</span>' +
-    '<span class="card-body"><strong>' + safe(item.title) + '</strong>' +
+    '<span class="card-body">' + dueChip(item) + '<strong>' + safe(item.title) + '</strong>' +
     (item.caption ? '<span class="caption">' + safe(item.caption) + '</span>' : '') + '</span>' +
     '<span class="card-foot"><span>' + capitalize(ago(item.updated)) + '</span><span class="card-cta">' + cta + icon('arrow-right') + '</span></span></button>';
 }
 
 function mini(item, detail) {
   return '<button class="mini" data-piece="' + item.id + '">' + thumb(item) +
-    '<span><strong>' + safe(item.title) + '</strong>' + detail + '</span>' + tag(item) + '</button>';
+    '<span><strong>' + safe(item.title) + '</strong>' + detail + dueChip(item) + '</span>' + tag(item) + '</button>';
 }
 
 function row(item) {
@@ -260,7 +281,7 @@ function row(item) {
     ? '<span class="row-note">' + icon('message') + '<span>' + safe(item.comment) + '</span></span>' : '';
   return '<article class="row"><button class="row-main" data-piece="' + item.id + '" aria-label="Abrir ' + safe(item.title) + '">' +
     '<span class="row-piece">' + thumb(item) + '<span class="row-title"><strong>' + safe(item.title) + '</strong><small>' +
-    formatLabels[item.format] + ' · Versión ' + item.version + ' · ' + capitalize(ago(item.updated)) + '</small>' + note + '</span></span>' +
+    formatLabels[item.format] + ' · Versión ' + item.version + ' · ' + capitalize(ago(item.updated)) + '</small>' + dueChip(item) + note + '</span></span>' +
     '<span class="row-meta">' + tag(item) + date + '</span>' +
     '<span class="row-go">' + icon('chevron') + '</span></button></article>';
 }
@@ -328,12 +349,12 @@ function render() {
 /* ---------- Aprobaciones ---------- */
 function renderApprovals() {
   const client = user.role === 'client';
-  const pending = pieces.filter(item => item.status === 'review');
-  const waiting = pieces.filter(item => item.status === 'changes');
+  const pending = pieces.filter(item => item.status === 'review').sort(priority);
+  const waiting = pieces.filter(item => item.status === 'changes').sort(priority);
   const decided = pieces.filter(item => ['approved', 'scheduled'].includes(item.status)).slice(0, 6);
   const description = !loaded ? 'Cargando la bandeja…'
     : client
-      ? (pending.length ? 'Tenés ' + plural(pending.length, 'pieza esperando', 'piezas esperando') + ' tu decisión. Abrí cada una para aprobarla o pedir cambios.' : 'Estás al día. Cuando Diseño envíe una pieza, va a aparecer acá.')
+      ? (pending.length ? 'Tenés ' + plural(pending.length, 'pieza esperando', 'piezas esperando') + ' tu decisión. Abrí cada una y marcá ✓ para aprobar o ✗ para pedir cambios.' : 'Estás al día. Cuando Diseño envíe una pieza, va a aparecer acá.')
       : 'Seguí qué piezas esperan la decisión del Cliente. Aprobar y pedir cambios corresponde al perfil Cliente.';
   let pendingBlock;
   if (loadError) pendingBlock = errorState(loadError, 'data-retry');
@@ -359,7 +380,12 @@ function renderContent() {
     : 'Todo el contenido del espacio. Abrí una pieza aprobada para programarla.';
   const action = role === 'client' ? '' : '<button class="button primary" data-new-piece>' + icon('plus') + 'Nueva pieza</button>';
   let callout = '';
-  if (loaded && role === 'designer' && count('changes')) {
+  const urgent = pieces.filter(item => ['review', 'changes', 'approved'].includes(item.status) && dueInfo(item) && dueInfo(item).days <= 1);
+  if (loaded && role !== 'client' && urgent.length) {
+    const late = urgent.filter(item => dueInfo(item).days < 0).length;
+    callout = '<div class="callout urgent"><span class="callout-icon">' + icon('alert') + '</span><p><strong>' + (late ? plural(late, 'pieza atrasada', 'piezas atrasadas') + (urgent.length > late ? ' y ' + plural(urgent.length - late, 'para hoy o mañana', 'para hoy o mañana') : '') : plural(urgent.length, 'pieza sale', 'piezas salen') + ' hoy o mañana') +
+      '.</strong> La lista está ordenada por fecha: arriba, lo más urgente.</p></div>';
+  } else if (loaded && role === 'designer' && count('changes')) {
     callout = '<div class="callout"><span class="callout-icon">' + icon('message') + '</span><p><strong>' + plural(count('changes'), 'pieza tiene', 'piezas tienen') +
       ' cambios pedidos.</strong> Leé el comentario del Cliente y subí una nueva versión.</p><button class="button sm" data-filter="changes">Ver pedidos</button></div>';
   }
@@ -381,7 +407,7 @@ function renderListing() {
   const listing = $('#listing');
   if (!listing) return;
   const words = query.trim().toLocaleLowerCase('es-AR');
-  const visible = pieces.filter(item => (filter === 'all' || filter === item.status) && item.title.toLocaleLowerCase('es-AR').includes(words));
+  const visible = pieces.filter(item => (filter === 'all' || filter === item.status) && item.title.toLocaleLowerCase('es-AR').includes(words)).sort(priority);
   if (loadError) { listing.innerHTML = errorState(loadError, 'data-retry'); return; }
   if (!loaded) { listing.innerHTML = layout === 'grid' ? skeletonCards(4) : skeletonRows(4); return; }
   if (!visible.length) {
@@ -458,10 +484,11 @@ window.addEventListener('beforeunload', event => { if (studio.dirty()) event.pre
 
 /* ---------- Agenda ---------- */
 function renderAgenda() {
-  view.innerHTML = pageHead('Agenda', 'Publicaciones de Instagram en bloques de 30 días. Elegí un día para ver el detalle.') +
+  const client = user.role === 'client';
+  view.innerHTML = pageHead('Agenda', client ? 'Todo tu contenido por fecha: lo programado y lo que está en camino. Elegí un día para ver el detalle.' : 'Publicaciones de Instagram y fechas de entrega en bloques de 30 días. Elegí un día para ver el detalle.') +
     (loadError ? errorState(loadError, 'data-retry') : '<div id="agenda-root"></div>');
   const node = $('#agenda-root');
-  if (node) agenda.mount(node, pieces, loaded);
+  if (node) (client ? clientAgenda : agenda).mount(node, pieces, loaded);
 }
 
 /* ---------- Meta Ads ---------- */
@@ -640,12 +667,14 @@ function editor(item = null) {
     '<div class="field"><span class="field-label">' + (item ? 'Archivo nuevo (opcional)' : 'Archivo') + '</span>' +
     '<label class="dropzone"><input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.mp4"' + (item ? '' : ' required') + ' aria-describedby="file-help">' +
     '<span class="dropzone-icon">' + icon('upload') + '</span><span class="drop-preview"></span>' +
-    '<span class="drop-text"><strong>' + (item ? 'Arrastrá el archivo nuevo o elegilo' : 'Arrastrá la foto o el Reel, o elegilo') + '</strong><br>' +
-    '<span class="help" id="file-help">' + (item ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels MP4 · hasta 50 MB</span></span></label></div>' +
+    '<span class="drop-text"><strong>' + (item ? 'Arrastrá el archivo nuevo o elegilo' : 'Arrastrá la foto, el Reel o la historia, o elegilo') + '</strong><br>' +
+    '<span class="help" id="file-help">' + (item ? 'Si no adjuntás nada, se mantiene el archivo de la versión ' + item.version + '. ' : '') + 'Fotos JPG, PNG o WebP · Reels e historias en MP4 · hasta 50 MB</span></span></label></div>' +
     '<label class="field"><span>Título</span><input name="title" maxlength="100" required placeholder="Ej. Agenda de la semana" value="' + safe(item?.title) + '"></label>' +
     '<div class="field"><span class="field-label" id="format-label">Formato</span><div class="choice" role="radiogroup" aria-labelledby="format-label">' +
     '<label><input type="radio" name="format" value="foto"' + (format === 'foto' ? ' checked' : '') + '><span>' + icon('image') + 'Foto</span></label>' +
-    '<label><input type="radio" name="format" value="reel"' + (format === 'reel' ? ' checked' : '') + '><span>' + icon('play') + 'Reel</span></label></div></div>' +
+    '<label><input type="radio" name="format" value="reel"' + (format === 'reel' ? ' checked' : '') + '><span>' + icon('play') + 'Reel</span></label>' +
+    '<label><input type="radio" name="format" value="historia"' + (format === 'historia' ? ' checked' : '') + '><span>' + icon('clock') + 'Historia</span></label></div></div>' +
+    '<label class="field"><span>Fecha de publicación prevista</span><input type="date" name="due" value="' + safe(item?.due) + '"><span class="help">Ordena el trabajo por urgencia y ubica la pieza en la Agenda.</span></label>' +
     '<label class="field"><span class="field-row"><span>Texto de Instagram</span><span class="counter" data-counter>' + (item?.caption?.length || 0) + ' / 2200</span></span>' +
     '<textarea name="caption" maxlength="2200" rows="5" placeholder="Escribí el texto de la publicación…">' + safe(item?.caption) + '</textarea></label>' +
     progressBar + '<p class="notice" role="alert" hidden></p></form>' +
@@ -888,7 +917,7 @@ function reviewBody(item) {
   if (role === 'client') {
     if (item.status === 'review') {
       return changesOpen
-        ? '<form id="changes-form" class="decision stack" data-submit="changes"><label class="field"><span class="field-row"><span>¿Qué hay que ajustar?</span><span class="counter" data-counter>0 / 600</span></span>' +
+        ? '<form id="changes-form" class="decision stack" data-submit="changes"><label class="field"><span class="field-row"><span>¿Por qué no va? Contale a Diseño qué cambiar</span><span class="counter" data-counter>0 / 600</span></span>' +
           '<textarea name="comment" rows="4" required maxlength="600" placeholder="Ej. Usar una foto más luminosa y acortar el texto."></textarea></label>' +
           '<p class="help">Diseño recibe tu comentario y sube una nueva versión. Vas a poder compararla con esta.</p></form>'
         : '';
@@ -913,11 +942,12 @@ function reviewActions(item) {
   if (role === 'client') {
     if (item.status !== 'review') return '';
     return changesOpen
-      ? '<button class="button" type="button" data-toggle="changes">Cancelar</button><button class="button primary" type="submit" form="changes-form">' + icon('message') + 'Enviar pedido</button>'
-      : '<button class="button lg" type="button" data-toggle="changes">' + icon('message') + 'Pedir cambios</button><button class="button lg success" type="button" data-action="approve">' + icon('check') + 'Aprobar</button>';
+      ? '<button class="button" type="button" data-toggle="changes">Volver</button><button class="button danger-solid" type="submit" form="changes-form">' + icon('close') + 'Enviar comentario</button>'
+      : '<button class="decide no" type="button" data-toggle="changes" aria-label="No va: pedir cambios con un comentario"><span class="decide-mark">' + icon('close') + '</span>No va</button>' +
+        '<button class="decide yes" type="button" data-action="approve" aria-label="Aprobar la pieza"><span class="decide-mark">' + icon('check') + '</span>Aprobar</button>';
   }
   if (['review', 'changes'].includes(item.status)) {
-    return '<button class="button" data-studio>' + icon('wand') + 'Editar en Estudio</button>' +
+    return (isVideo(item) ? '' : '<button class="button" data-studio>' + icon('wand') + 'Editar en Estudio</button>') +
       '<button class="button' + (item.status === 'changes' ? ' primary' : '') + '" data-edit>' + icon('upload') + 'Subir versión</button>';
   }
   if (role === 'designer') return '';
@@ -930,7 +960,7 @@ function reviewActions(item) {
 
 function stageMarkup(item, version) {
   const url = mediaSrc(item, version);
-  if (version === item.version && item.format === 'reel') return '<video src="' + url + '" controls playsinline preload="metadata" aria-label="Reel: ' + safe(item.title) + '"></video>';
+  if (version === item.version && isVideo(item)) return '<video src="' + url + '" controls playsinline preload="metadata" aria-label="' + formatLabels[item.format] + ': ' + safe(item.title) + '"></video>';
   return '<img src="' + url + '" alt="' + safe(item.title) + (version !== item.version ? ', versión ' + version : '') + '" data-fallback-video>';
 }
 
@@ -975,7 +1005,7 @@ function renderReview({ banner, conflict, focus } = {}) {
     '<div class="panel-head"><span class="eyebrow">Instagram · ' + formatLabels[item.format] + '</span><button class="button icon sm ghost" data-close aria-label="Cerrar">' + icon('close') + '</button></div>' +
     '<div class="panel-scroll">' + bannerHtml +
     (conflict ? '<div class="banner changes" role="alert"><span class="banner-icon">' + icon('alert') + '</span><div><strong>La pieza cambió mientras estaba abierta</strong><p>Te mostramos su estado actual. Revisala antes de decidir.</p></div></div>' : '') +
-    '<div class="meta-line">' + tag(item) + '<span class="chip">Versión ' + item.version + '</span><span class="help">Actualizada ' + ago(item.updated) + '</span></div>' +
+    '<div class="meta-line">' + tag(item) + '<span class="chip">Versión ' + item.version + '</span>' + dueChip(item) + '<span class="help">Actualizada ' + ago(item.updated) + '</span></div>' +
     '<h2 class="panel-title" id="dialog-title">' + safe(item.title) + '</h2>' +
     '<div class="ig-card"><div class="ig-card-head"><span class="ig-avatar"><img src="/images/barrio.jpg" alt=""></span><span><strong>campaña.prueba</strong><small>Texto de la publicación</small></span></div>' +
     (item.caption ? '<p class="ig-caption"><b>campaña.prueba</b> ' + safe(item.caption) + '</p>' : '<p class="ig-caption empty-caption">Sin texto de Instagram.</p>') + '</div>' +
@@ -1230,13 +1260,14 @@ modal.addEventListener('change', event => {
   const media = document.createElement(isVideo ? 'video' : 'img');
   if (isVideo) { media.muted = true; media.playsInline = true; }
   else media.alt = 'Vista previa del archivo elegido';
-  if (input.form.elements.format) input.form.elements.format.value = isVideo ? 'reel' : 'foto';
+  const formatField = input.form.elements.format;
+  if (formatField && formatField.value !== 'historia') formatField.value = isVideo ? 'reel' : 'foto';
   previewUrl = URL.createObjectURL(file);
   media.src = previewUrl;
   target.append(media);
   zone.classList.add('has-file');
   const size = file.size > 1048576 ? (file.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(file.size / 1024)) + ' KB';
-  text.innerHTML = '<strong>' + safe(file.name) + '</strong><br><span class="help">' + (isVideo ? 'Reel' : 'Foto') + ' · ' + size + ' · Tocá para cambiarlo</span>';
+  text.innerHTML = '<strong>' + safe(file.name) + '</strong><br><span class="help">' + (isVideo ? 'Video' : 'Foto') + ' · ' + size + ' · Tocá para cambiarlo</span>';
 });
 
 modal.addEventListener('dragenter', event => event.target.closest?.('.dropzone')?.classList.add('drag'));

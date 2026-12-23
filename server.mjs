@@ -23,7 +23,7 @@ if (!process.env.DATABASE_URL || !supabaseUrl || !serviceKey) {
 if (!/^[a-z_][a-z0-9_]*$/.test(schema) || !/^[a-z0-9_-]+$/.test(bucket)) throw new Error('TRAMA_SCHEMA o TRAMA_BUCKET inválido.');
 
 const sql = postgres(process.env.DATABASE_URL, {
-  prepare: false, ssl: 'require', max: hosted ? 2 : 5, idle_timeout: 20, connect_timeout: 15, onnotice: () => {},
+  prepare: false, ssl: 'require', max: hosted ? 2 : 3, idle_timeout: hosted ? 5 : 20, max_lifetime: 60 * 10, connect_timeout: 15, onnotice: () => {},
   connection: { statement_timeout: 20000, idle_in_transaction_session_timeout: 20000 }
 });
 const t = Object.fromEntries(['users', 'sessions', 'pieces', 'media', 'activity', 'ad_campaigns', 'library']
@@ -31,7 +31,7 @@ const t = Object.fromEntries(['users', 'sessions', 'pieces', 'media', 'activity'
 
 const maxMb = 50;
 const maxFile = maxMb * 1024 * 1024;
-const formats = { foto: ['image/jpeg', 'image/png', 'image/webp'], reel: ['video/mp4'] };
+const formats = { foto: ['image/jpeg', 'image/png', 'image/webp'], reel: ['video/mp4'], historia: ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'] };
 const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4' };
 const demoAssets = ['huerta', 'barrio', 'agenda'];
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -142,6 +142,7 @@ const ddl = `
   create table if not exists ${schema}.library (
     id uuid primary key, title text not null, mime text not null, path text not null, created text not null);
   create index if not exists activity_piece on ${schema}.activity (piece, id desc);
+  alter table ${schema}.pieces add column if not exists due text;
   alter table ${schema}.users enable row level security;
   alter table ${schema}.sessions enable row level security;
   alter table ${schema}.pieces enable row level security;
@@ -325,12 +326,24 @@ async function prepareUpload(req, user) {
   return { path, url: await uploadTicket(path) };
 }
 
+function dueDate(value) {
+  if (value == null || value === '') return null;
+  const text = String(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(Date.parse(text + 'T00:00:00Z'))) fail(400, 'La fecha no es válida.');
+  return text;
+}
+
+async function pieceOut(db, id) {
+  return (await db`select p.*, m.mime from ${t.pieces} p left join ${t.media} m on m.piece = p.id and m.version = p.version where p.id = ${id}`)[0];
+}
+
 async function upload(req, id, user) {
   const form = await multipart(req);
   const title = field(form.get('title'), 'El título', 100);
   const caption = field(form.get('caption'), 'El texto', 2200, false);
   const format = form.get('format');
-  if (!Object.hasOwn(formats, format)) fail(400, 'Elegí Foto o Reel.');
+  if (!Object.hasOwn(formats, format)) fail(400, 'Elegí Foto, Reel o Historia.');
+  const due = dueDate(form.get('due'));
   const file = form.get('upload') ? await storedUpload(user, form.get('upload')) : null;
   if (file && !formats[format].includes(file.mime)) fail(415, 'Usá JPG, PNG o WebP para fotos y MP4 para reels.');
 
@@ -338,22 +351,22 @@ async function upload(req, id, user) {
     if (!id) {
       if (!file) fail(400, 'Adjuntá el archivo de la pieza.');
       const created = randomUUID();
-      await tx`insert into ${t.pieces} (id,title,caption,format,status,version,updated,scheduled,owner)
-        values (${created}, ${title}, ${caption}, ${format}, 'review', 1, ${now()}, null, ${user.id})`;
+      await tx`insert into ${t.pieces} (id,title,caption,format,status,version,updated,scheduled,owner,due)
+        values (${created}, ${title}, ${caption}, ${format}, 'review', 1, ${now()}, null, ${user.id}, ${due})`;
       await tx`insert into ${t.media} values (${created}, 1, ${file.mime}, ${file.path})`;
       await logEvent(tx, created, 1, 'submitted', '', user.name);
-      return (await tx`select * from ${t.pieces} where id = ${created}`)[0];
+      return pieceOut(tx, created);
     }
     const piece = await visiblePiece(tx, user, id, true);
     if (!['review', 'changes'].includes(piece.status) || String(piece.revision) !== form.get('revision')) fail(409, 'La pieza cambió. Volvé a abrirla.');
     if (!file && piece.format !== format) fail(400, 'Adjuntá un archivo para el nuevo formato.');
     const version = piece.version + 1;
-    await tx`update ${t.pieces} set title = ${title}, caption = ${caption}, format = ${format}, status = 'review', version = ${version},
+    await tx`update ${t.pieces} set title = ${title}, caption = ${caption}, format = ${format}, due = ${due}, status = 'review', version = ${version},
       revision = revision + 1, comment = '', updated = ${now()} where id = ${id}`;
     if (file) await tx`insert into ${t.media} values (${id}, ${version}, ${file.mime}, ${file.path})`;
     else await tx`insert into ${t.media} select piece, ${version}, mime, path from ${t.media} where piece = ${id} and version = ${piece.version}`;
     await logEvent(tx, id, version, 'submitted', '', user.name);
-    return (await tx`select * from ${t.pieces} where id = ${id}`)[0];
+    return pieceOut(tx, id);
   });
 }
 
@@ -381,7 +394,7 @@ async function change(req, id, action, user) {
     await tx`update ${t.pieces} set status = ${rule.to}, comment = ${comment}, scheduled = ${scheduled},
       revision = revision + 1, updated = ${now()} where id = ${id}`;
     await logEvent(tx, id, piece.version, rule.event, comment || scheduled || '', user.name);
-    return (await tx`select * from ${t.pieces} where id = ${id}`)[0];
+    return pieceOut(tx, id);
   });
 }
 
@@ -536,8 +549,8 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET' && pathname === '/api/pieces') {
       json(res, user.role === 'designer'
-        ? await sql`select * from ${t.pieces} where owner = ${user.id} order by updated desc, id`
-        : await sql`select * from ${t.pieces} order by updated desc, id`);
+        ? await sql`select p.*, m.mime from ${t.pieces} p left join ${t.media} m on m.piece = p.id and m.version = p.version where p.owner = ${user.id} order by p.updated desc, p.id`
+        : await sql`select p.*, m.mime from ${t.pieces} p left join ${t.media} m on m.piece = p.id and m.version = p.version order by p.updated desc, p.id`);
       return;
     }
     if (req.method === 'POST' && pathname === '/api/pieces') {
@@ -571,7 +584,8 @@ export default async function handler(req, res) {
       return;
     }
     if (req.method === 'GET' && group === 'api/pieces' && !action) {
-      const piece = await visiblePiece(sql, user, id);
+      await visiblePiece(sql, user, id);
+      const piece = await pieceOut(sql, id);
       json(res, { ...piece, activity: await sql`select piece, version, action, note, happened, actor from ${t.activity} where piece = ${id} order by id desc` });
       return;
     }

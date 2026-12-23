@@ -1,5 +1,6 @@
 /* ==========================================================================
-   Estudio · editor de fotos, videos y Reels en el navegador.
+   Estudio · editor de fotos en el navegador. Los videos, Reels e historias
+   se editan afuera y se suben ya terminados desde Contenido.
    Un solo lienzo a resolución de Instagram (1080 px de ancho): lo que se ve es
    lo que se exporta. Fotos → JPG. Videos → MP4 (H.264 + AAC) con MediaRecorder.
    ========================================================================== */
@@ -656,7 +657,7 @@ export function createStudio({ icon, safe, getPieces, getLibrary, loadLibrary, n
   function renderHeader() {
     if (!root) return;
     const piece = source?.piece;
-    root.querySelector('[data-origin]').textContent = !source ? 'Elegí una foto, un video o una pieza para empezar.'
+    root.querySelector('[data-origin]').textContent = !source ? 'Elegí una foto o una pieza para empezar.'
       : piece ? 'Editando «' + piece.title + '» · al guardar se crea la versión ' + (piece.version + 1)
       : 'Editando «' + source.name + '» · se guardará como pieza nueva';
     const button = root.querySelector('[data-export]');
@@ -703,10 +704,10 @@ export function createStudio({ icon, safe, getPieces, getLibrary, loadLibrary, n
       '<div class="studio-grid">' +
       '<aside class="studio-sources" aria-label="Material"><div class="tabs mini" role="group" aria-label="Origen">' +
       '<button class="tab" data-src-tab="library">Biblioteca</button><button class="tab" data-src-tab="pieces">Piezas</button></div>' +
-      '<label class="button block upload-btn">' + icon('upload') + 'Subir foto o video<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" data-src-file hidden></label>' +
+      '<label class="button block upload-btn">' + icon('upload') + 'Subir foto<input type="file" accept="image/jpeg,image/png,image/webp" data-src-file hidden></label>' +
       '<div class="source-grid" data-sources></div></aside>' +
       '<section class="studio-stage" aria-label="Lienzo"><div class="stage-frame"><canvas class="studio-canvas" width="1080" height="1350" role="img" aria-label="Lienzo de edición"></canvas>' +
-      '<div class="stage-empty"><span class="empty-icon">' + icon('wand') + '</span><strong>Elegí material para editar</strong><span>Una foto de la biblioteca, una pieza existente o un archivo nuevo.</span></div></div>' +
+      '<div class="stage-empty"><span class="empty-icon">' + icon('wand') + '</span><strong>Elegí material para editar</strong><span>Una foto de la biblioteca, una pieza de foto o un archivo nuevo. Los videos se suben ya editados.</span></div></div>' +
       '<div class="video-bar" hidden><button class="button icon sm" data-play aria-label="Reproducir">' + icon('play') + '</button>' +
       '<input type="range" data-scrub aria-label="Posición del video"><span class="vtime" data-time></span></div>' +
       '<p class="stage-hint">Arrastrá para mover · rueda para zoom o tamaño · <kbd>Supr</kbd> borra la capa elegida</p></section>' +
@@ -835,8 +836,8 @@ export function createStudio({ icon, safe, getPieces, getLibrary, loadLibrary, n
         const file = input.files[0];
         input.value = '';
         if (!file) return;
-        const kind = file.type.startsWith('video/') ? 'video' : file.type.startsWith('image/') ? 'image' : '';
-        if (!kind) { notify('Usá una foto o un video.', 'error'); return; }
+        const kind = file.type.startsWith('image/') ? 'image' : '';
+        if (!kind) { notify('El Estudio edita fotos. Los videos se suben ya editados desde Contenido.', 'error'); return; }
         await loadSource({ url: URL.createObjectURL(file), kind, name: file.name.replace(/\.[^.]+$/, ''), revoke: true }).catch(error => notify(error.message, 'error'));
         return;
       }
